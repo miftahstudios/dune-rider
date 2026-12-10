@@ -73,6 +73,20 @@ function draft(region, n, rng) {
   return feats;
 }
 
+// Big jumps: a run-up, a steep kicker onto a long downhill landing, then a climb back up.
+// Hit one on the turbo and there is time for a flip. One per track in the first region, two after that.
+function withKickers(feats, region) {
+  const out = [...feats];
+  const spots = region === 1 ? [0.6] : [0.4, 0.75];
+  for (const at of [...spots].reverse()) {
+    let i = Math.round(out.length * at);
+    while (i < out.length - 2 && out[i - 1][0] !== 'flat') i++;
+    const k = region === 1 ? ['kicker', 132, 85, 900, 540] : ['kicker', 155, 100, 1000, 590];
+    out.splice(i, 0, ['flat', 360], k, ['flat', 220], ['step', 1800, k[4]]);
+  }
+  return out;
+}
+
 const TRACKS = [];
 const ceil1 = (v) => Math.ceil(v * 10) / 10;
 for (const R of REGIONS) {
@@ -81,7 +95,7 @@ for (const R of REGIONS) {
     while (!made) {
       if (++tries > 400) throw new Error(`No good draft for ${R.n}-${n}`);
       const rng = mulberry32(seed++);
-      const def = { id: `t${R.n}-${n}`, region: R.n, n, name: NAMES[R.n - 1][n - 1], sky: R.sky, feats: draft(R.n, n, rng) };
+      const def = { id: `t${R.n}-${n}`, region: R.n, n, name: NAMES[R.n - 1][n - 1], sky: R.sky, feats: withKickers(draft(R.n, n, rng), R.n) };
       const T = buildTrack(def);
       const best = botRun(T, HABITS.best), steady = botRun(T, HABITS.steady);
       if (best.time === null || best.crashes > 0 || best.overheats > 0) continue;

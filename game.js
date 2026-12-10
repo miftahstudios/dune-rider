@@ -5,10 +5,19 @@ import { makeView, resizeView, followCamera, render, KITS, RIVAL_KITS, kitIcon }
 
 // ── Saving (on this device only) ──
 const KEY = 'dune-rider-v1';
-const GHOST_KEY = (id) => `dune-rider-ghost-${id}`;
-let save = { best: {}, stars: {}, muted: false, easy: 'auto', kit: 0, seenHelp: false };
-try { save = { ...save, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* start fresh */ }
+const GHOST_KEY = (id) => `dune-rider-ghost2-${id}`;
+const TRACKS_VERSION = 2; // version 2 added the big jumps, the brake and flips
+let save = { best: {}, stars: {}, flips: {}, muted: false, easy: 'auto', kit: 0, seenHelp: false, seenIntro: false, v: TRACKS_VERSION };
+try { save = { ...save, v: 1, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* start fresh */ }
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* storage full or blocked */ } };
+if (save.v !== TRACKS_VERSION) {
+  // The tracks changed shape in version 2. Stars and opened regions are kept. Best times and ghosts
+  // from the old tracks can't be compared with the new ones, so they are put aside (kept, not shown).
+  if (Object.keys(save.best || {}).length) save.bestV1 = save.best;
+  save.best = {}; save.flips ||= {}; save.v = TRACKS_VERSION;
+  try { Object.keys(localStorage).filter((k) => k.startsWith('dune-rider-ghost-')).forEach((k) => localStorage.removeItem(k)); } catch { /* blocked */ }
+  store();
+}
 
 const OPEN_AT = 4; // tracks with a star needed in a region to open the next
 const inRegion = (r) => TRACKS.filter((t) => t.region === r);
@@ -48,6 +57,7 @@ const sound = {
   crash: () => { hiss(0.12, 500); tone(70, 0, 0.3, 0.25, 'sine', 0.5); },
   overheat: () => { hiss(0.08, 2500, 'highpass'); tone(300, 0, 0.4, 0.08, 'square', 0.5); },
   cool: () => hiss(0.05, 3000, 'highpass'),
+  flip: () => { tone(660, 0, 0.12, 0.1, 'triangle', 1.3); tone(990, 0.1, 0.18, 0.1, 'triangle', 1.2); },
   flourish: () => [[0, 150, 0.5], [0.16, 150, 0.4], [0.32, 210, 0.45], [0.56, 120, 0.6]].forEach(([s, f, v]) => tone(f, s, 0.35, v, 'sine', 0.4)),
 };
 function engineStart() {
@@ -78,7 +88,8 @@ const el = {
   easy: $('easy'), kits: $('kits'), where: $('where'), pauseBtn: $('pause-btn'), stage: $('stage'), cv: $('cv'),
   time: $('time'), targets: $('targets'), pos: $('pos'), say: $('say'), paused: $('paused'), resume: $('resume'), restart: $('restart'), quit: $('quit'),
   result: $('result'), resStars: $('res-stars'), resTitle: $('res-title'), resText: $('res-text'), next: $('next'), again: $('again'), toHome: $('to-home'),
-  pad: $('pad'), heatFill: $('heat-fill'), heatNum: $('heat-num'),
+  pad: $('pad'), heatFill: $('heat-fill'), heatNum: $('heat-num'), intro: $('intro'), resFlips: $('res-flips'),
+  tipsAgain: $('tips-again'), tipsNote: $('tips-note'),
 };
 const V = makeView(el.cv);
 
@@ -114,7 +125,7 @@ KITS.forEach((k, i) => {
 });
 
 // ── Controls ──
-const keys = { go: false, turbo: false, back: false, fwd: false };
+const keys = { go: false, turbo: false, brake: false, back: false, fwd: false };
 const held = new Map(); // pointerId → button key
 function padKeys() { const s = new Set(held.values()); return s; }
 function syncPad() { const s = padKeys(); for (const b of el.pad.querySelectorAll('button')) b.classList.toggle('on', s.has(b.dataset.k) || keys[b.dataset.k]); }
@@ -123,6 +134,7 @@ el.pad.addEventListener('pointerdown', (e) => {
   e.preventDefault(); held.set(e.pointerId, b.dataset.k);
   try { b.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
   engineStart(); syncPad();
+  if (b.dataset.k === 'go' || b.dataset.k === 'turbo') goPressed();
 });
 const release = (e) => { if (held.delete(e.pointerId)) syncPad(); };
 el.pad.addEventListener('pointerup', release);
@@ -130,13 +142,14 @@ el.pad.addEventListener('pointercancel', release);
 el.pad.addEventListener('lostpointercapture', release);
 el.pad.addEventListener('contextmenu', (e) => e.preventDefault());
 
-const KEYMAP = { Space: 'go', ArrowRight: 'go', KeyD: 'go', ShiftLeft: 'turbo', ShiftRight: 'turbo', KeyX: 'turbo', ArrowUp: 'back', KeyW: 'back', ArrowDown: 'fwd', KeyS: 'fwd' };
+// Exactly the keys the help, the home screen and the legend under the track list.
+const KEYMAP = { Space: 'go', ArrowRight: 'go', ArrowLeft: 'brake', KeyA: 'brake', ShiftLeft: 'turbo', ShiftRight: 'turbo', ArrowUp: 'back', ArrowDown: 'fwd' };
 addEventListener('keydown', (e) => {
   if (!race || el.help.open) return;
   const k = KEYMAP[e.code];
-  if (k) { e.preventDefault(); keys[k] = true; engineStart(); syncPad(); return; }
+  if (k) { e.preventDefault(); keys[k] = true; engineStart(); syncPad(); if (k === 'go' || k === 'turbo') goPressed(); return; }
   if (e.code === 'KeyR') restartRace();
-  else if (e.code === 'Escape' || e.code === 'KeyP') togglePause();
+  else if (e.code === 'Escape') togglePause();
 });
 addEventListener('keyup', (e) => { const k = KEYMAP[e.code]; if (k) { keys[k] = false; syncPad(); } });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; held.clear(); syncPad(); });
@@ -145,8 +158,9 @@ function currentInput() {
   const s = padKeys();
   const turbo = keys.turbo || s.has('turbo');
   const gas = turbo || keys.go || s.has('go');
+  const brake = keys.brake || s.has('brake');
   const lean = (keys.back || s.has('back') ? 1 : 0) - (keys.fwd || s.has('fwd') ? 1 : 0);
-  return { gas, turbo, lean };
+  return { gas, turbo, brake, lean };
 }
 
 // ── A race ──
@@ -170,7 +184,8 @@ function say(text, ms = 1100, big = false) {
 function startRace(def) {
   const T = trackOf(def);
   race = {
-    def, T, me: newRider(T), phase: 'count', countAt: performance.now(), lastCount: 4, acc: 0, last: performance.now(),
+    def, T, me: newRider(T), phase: save.seenIntro ? 'count' : 'intro', countAt: performance.now(), lastCount: 4, acc: 0, last: performance.now(),
+    flips: { back: 0, front: 0 },
     rivals: ['blue', 'red'].map((key) => ({ key, r: newRider(T), bot: newBot(HABITS[key]), kit: RIVAL_KITS[key], time: rivalTime(def, key) })),
     ghost: loadGhost(def.id), rec: [], seen: new Set(), endAt: 0,
     assist: save.easy === 'on' || (save.easy === 'auto' && def.region === 1),
@@ -179,17 +194,25 @@ function startRace(def) {
   el.where.textContent = `${R.name} · ${def.n}. ${def.name}`;
   el.targets.textContent = `Gold ${fmt(def.gold)} · Silver ${fmt(def.silver)}${save.best[def.id] ? ` · Best ${fmt(save.best[def.id])}` : ''}`;
   el.result.hidden = true; el.paused.hidden = true; el.say.textContent = '';
+  el.intro.hidden = race.phase !== 'intro';
   V.ready = false;
   requestAnimationFrame(() => { resizeView(V); followCamera(V, T, race.me, true); draw(); });
   engineStart();
   loop();
 }
+// The first race starts the moment Go is pressed, and the tips go away.
+function goPressed() {
+  const rc = race;
+  if (!rc || rc.phase !== 'intro' || el.help.open) return;
+  el.intro.hidden = true; save.seenIntro = true; store();
+  rc.phase = 'ride'; rc.last = performance.now(); rc.acc = 0; say('Go!', 700, true); sound.go();
+}
 function restartRace() { if (race) { engineStop(); startRace(race.def); } }
 
 function togglePause() {
   if (!race || race.phase === 'done') return;
-  if (race.phase === 'paused') { race.phase = race.before; race.last = performance.now(); if (race.phase === 'count') { race.countAt = performance.now() - (race.countPausedAt - race.countAt); race.lastCount = 4; } el.paused.hidden = true; loop(); }
-  else { race.before = race.phase; race.countPausedAt = performance.now(); race.phase = 'paused'; el.paused.hidden = false; el.say.textContent = ''; engineSet(0, false, false); }
+  if (race.phase === 'paused') { race.phase = race.before; race.last = performance.now(); if (race.phase === 'count') { race.countAt = performance.now() - (race.countPausedAt - race.countAt); race.lastCount = 4; } el.paused.hidden = true; el.intro.hidden = race.phase !== 'intro'; loop(); }
+  else { race.before = race.phase; race.countPausedAt = performance.now(); race.phase = 'paused'; el.paused.hidden = false; el.intro.hidden = true; el.say.textContent = ''; engineSet(0, false, false); }
 }
 
 let looping = false;
@@ -206,6 +229,7 @@ function loop() {
 function update(now) {
   const rc = race;
   if (el.help.open) { rc.last = now; if (rc.phase === 'count') { rc.countAt = now; rc.lastCount = 4; } return; } // wait while the help is open
+  if (rc.phase === 'intro') return; // the first race waits on the start line until Go is pressed
   if (rc.phase === 'count') {
     const left = 3 - (now - rc.countAt) / 1000;
     const n = Math.ceil(left);
@@ -221,14 +245,21 @@ function update(now) {
 
 function tick(rc) {
   const { T, me } = rc;
-  const input = rc.phase === 'ride' ? currentInput() : { gas: false, turbo: false, lean: 0 };
+  const input = rc.phase === 'ride' ? currentInput() : { gas: false, turbo: false, brake: false, lean: 0 };
   step(T, me, input, rc.assist);
   if (me.finished === null && me.tick % GHOST_EVERY === 0) rc.rec.push(Math.round(me.x), Math.round(me.y), Math.round(me.ang * 100), me.crash > 0 ? 1 : 0);
   for (const v of rc.rivals) if (v.r.x < T.len) step(T, v.r, botInput(T, v.r, v.bot));
+  const big = me.lastAir >= 0.25; // name the landing after a real jump, not after every little bump
+  const flip = me.flip;
+  if (flip) {
+    rc.flips[flip.dir] += flip.n; sound.flip();
+    const word = `${flip.n > 1 ? `${flip.n}× ` : ''}${flip.dir === 'back' ? 'BACKFLIP' : 'FRONTFLIP'}!`;
+    say(me.event === 'perfect' ? `${word} Perfect landing!` : me.event === 'rough' ? `${word} Rough landing` : word, 1400);
+  }
   switch (me.event) {
-    case 'perfect': sound.perfect(); say('Perfect landing!', 800); break;
+    case 'perfect': sound.perfect(); if (big && !flip) say('Perfect landing!', 800); break;
     case 'clean': sound.land(); break;
-    case 'rough': sound.land(); say('Rough landing', 800); break;
+    case 'rough': sound.land(); if (!flip) say('Rough landing', 800); break;
     case 'crash': sound.crash(); say('Whoops! Back on in a moment…', 1500); break;
     case 'overheat': sound.overheat(); say('Engine too hot! Cooling down…', 2000); break;
     case 'cooled': sound.cool(); break;
@@ -281,18 +312,22 @@ function finishRace() {
   const wasOpen = REGIONS.map((R) => regionOpen(R.n));
   const prevBest = save.best[def.id];
   const newBest = !prevBest || t < prevBest;
-  if (newBest) {
-    save.best[def.id] = t;
+  if (newBest) save.best[def.id] = t;
+  if (newBest || !rc.ghost) {
     try { localStorage.setItem(GHOST_KEY(def.id), JSON.stringify({ t, d: rc.rec })); } catch { /* storage full: keep the old ghost */ }
   }
   save.stars[def.id] = Math.max(starsOf(def.id), stars);
+  const flipCount = rc.flips.back + rc.flips.front;
+  save.flips[def.id] = Math.max(save.flips[def.id] || 0, flipCount);
   store();
+  const kinds = [rc.flips.back && `${rc.flips.back} backflip${rc.flips.back > 1 ? 's' : ''}`, rc.flips.front && `${rc.flips.front} frontflip${rc.flips.front > 1 ? 's' : ''}`].filter(Boolean);
+  el.resFlips.textContent = flipCount ? `Flips: ${flipCount} (${kinds.join(', ')})` : 'Flips: 0. Try one on a big jump!';
   const place = 1 + rc.rivals.filter((v) => v.time !== null && v.time < t).length;
   const opened = REGIONS.filter((R, i) => !wasOpen[i] && regionOpen(R.n));
   el.resStars.innerHTML = `<span aria-hidden="true">${'★'.repeat(stars)}<span class="off">${'★'.repeat(3 - stars)}</span></span>`;
   el.resStars.setAttribute('aria-label', `${stars} of 3 stars`);
   el.resTitle.textContent = place === 1 ? `You finished 1st!` : `You finished ${ordinal(place)}`;
-  const parts = [`Time ${fmt(t)}${newBest && prevBest ? ' · a new best!' : ''}.`];
+  const parts = [`Time ${fmt(t)}.${newBest && prevBest ? ' A new best!' : ''}`];
   if (stars < 2) parts.push(`Beat ${fmt(def.silver)} for silver.`);
   else if (stars < 3) parts.push(`Beat ${fmt(def.gold)} for gold.`);
   else parts.push('Gold time!');
@@ -327,12 +362,17 @@ el.restart.onclick = restartRace;
 el.resume.onclick = togglePause;
 el.pauseBtn.onclick = togglePause;
 document.addEventListener('visibilitychange', () => { if (document.hidden && race && (race.phase === 'ride' || race.phase === 'count')) togglePause(); });
+el.tipsAgain.onclick = () => {
+  save.seenIntro = false; store();
+  if (race && (race.phase === 'count' || race.phase === 'intro' || (race.phase === 'paused' && (race.before === 'count' || race.before === 'intro')))) { el.help.close(); restartRace(); }
+  else el.tipsNote.textContent = 'The tips will show on the start line of your next race.';
+};
 new ResizeObserver(() => { if (race) { resizeView(V); draw(); } }).observe(el.stage);
 
 const setMute = () => { el.mute.textContent = save.muted ? '🔇' : '🔊'; el.mute.setAttribute('aria-pressed', String(save.muted)); el.mute.setAttribute('aria-label', save.muted ? 'Sound off' : 'Sound on'); };
 el.mute.onclick = () => { save.muted = !save.muted; store(); setMute(); if (save.muted) engineStop(); else if (race) engineStart(); };
 el.helpBtn.onclick = () => { if (race && (race.phase === 'ride' || race.phase === 'count')) togglePause(); el.help.showModal(); };
-el.help.addEventListener('close', () => { save.seenHelp = true; store(); });
+el.help.addEventListener('close', () => { save.seenHelp = true; store(); el.tipsNote.textContent = ''; });
 
 setMute();
 route();

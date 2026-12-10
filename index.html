@@ -23,6 +23,7 @@
     <!-- Home: options and the tracks -->
     <section id="home">
       <p class="intro">Race across the desert. Time your jumps, lean to land cleanly, and keep the engine cool.</p>
+      <p class="controls-line"><b>Controls:</b> hold <b>Go</b> to ride, <b>Brake</b> to slow down, <b>Turbo</b> for speed, and <b>lean back</b> or <b>forward</b> in the air. Keys: <kbd>Space</kbd>/<kbd>→</kbd> go, <kbd>←</kbd>/<kbd>A</kbd> brake, <kbd>Shift</kbd> turbo, <kbd>↑</kbd> <kbd>↓</kbd> lean.</p>
       <div class="opts">
         <div class="opt">
           <p class="opt-label" id="easy-label"><b>Easy landing</b> <small>The bike straightens itself before it lands.</small></p>
@@ -53,6 +54,18 @@
           <p class="pos" id="pos"></p>
         </div>
         <p class="say" id="say" aria-live="polite"></p>
+        <div class="card intro-card" id="intro" hidden>
+          <h2>Ready to ride?</h2>
+          <p class="intro-big">Hold <b>GO</b> to ride. Lean in the air to land on both wheels.</p>
+          <div class="intro-pics" aria-hidden="true">
+            <span class="pic"><i class="mini go">Go</i><kbd>Space</kbd><kbd>→</kbd></span>
+            <span class="pic"><i class="mini">↶ Lean back</i><kbd>↑</kbd></span>
+            <span class="pic"><i class="mini">↷ Lean fwd</i><kbd>↓</kbd></span>
+            <span class="pic"><i class="mini brake">■ Brake</i><kbd>←</kbd></span>
+            <span class="pic"><i class="mini turbo">Turbo</i><kbd>Shift</kbd></span>
+          </div>
+          <p class="intro-go">Press <b>Go</b> to start</p>
+        </div>
         <div class="card" id="paused" hidden>
           <h2>Paused</h2>
           <div class="btns">
@@ -65,6 +78,7 @@
           <p class="stars" id="res-stars"></p>
           <h2 id="res-title"></h2>
           <p id="res-text"></p>
+          <p class="res-flips" id="res-flips"></p>
           <div class="btns">
             <button class="btn primary" id="next">Next track</button>
             <button class="btn" id="again">Ride again</button>
@@ -72,27 +86,42 @@
           </div>
         </div>
       </div>
+      <p class="legend" aria-label="Keyboard keys">
+        <span><kbd>Space / →</kbd> Go</span><span><kbd>←</kbd> Brake</span><span><kbd>Shift</kbd> Turbo</span><span><kbd>↑</kbd> Lean back</span><span><kbd>↓</kbd> Lean forward</span><span><kbd>R</kbd> Restart</span><span><kbd>Esc</kbd> Pause</span>
+      </p>
       <div class="pad" id="pad">
+        <button data-k="brake" class="brake" aria-label="Brake">■<small>Brake</small></button>
         <button data-k="back" aria-label="Lean back">↶<small>Lean back</small></button>
         <button data-k="fwd" aria-label="Lean forward">↷<small>Lean fwd</small></button>
         <div class="heat" aria-label="Engine heat">
           <span class="heat-bar"><i id="heat-fill"></i></span><span id="heat-num">Engine 0%</span>
         </div>
-        <button data-k="turbo" class="turbo" aria-label="Turbo">Turbo</button>
-        <button data-k="go" class="go" aria-label="Go">Go</button>
+        <button data-k="turbo" class="turbo" aria-label="Turbo">»<small>Turbo</small></button>
+        <button data-k="go" class="go" aria-label="Go">▶<small>Go</small></button>
       </div>
     </section>
   </main>
 
   <dialog id="help">
     <h2>How to ride</h2>
+    <h3>Keyboard</h3>
     <ul>
-      <li>Hold <b>Go</b> to ride. Hold <b>Turbo</b> to go faster, but it heats the engine. If it gets too hot, the engine stops until it cools.</li>
-      <li><b>Palm shade</b> and <b>water</b> cool the engine.</li>
-      <li>In the air, <b>lean back</b> or <b>lean forward</b> so the bike matches the ground. A straight landing gives a burst of speed.</li>
-      <li>Beat the <b>silver</b> and <b>gold</b> times for more stars. Your best run comes back as a faint ghost to race.</li>
-      <li>Keys: <b>Space</b> or <b>→</b> go, <b>Shift</b> turbo, <b>↑</b> lean back, <b>↓</b> lean forward, <b>R</b> restart, <b>Esc</b> pause.</li>
+      <li><b>Space</b> or <b>→</b>: hold to ride (Go)</li>
+      <li><b>←</b> or <b>A</b>: brake. Keep holding to roll slowly backward</li>
+      <li><b>Shift</b>: turbo, faster but it heats the engine</li>
+      <li><b>↑</b>: lean back (in the air: backflip)</li>
+      <li><b>↓</b>: lean forward (in the air: frontflip)</li>
+      <li><b>R</b>: restart the track · <b>Esc</b>: pause</li>
     </ul>
+    <h3>Touch</h3>
+    <ul>
+      <li><b>Go</b> (bottom right): hold to ride</li>
+      <li><b>Turbo</b>: faster, but it heats the engine</li>
+      <li><b>Brake</b> (bottom left): slow down, then roll backward</li>
+      <li><b>Lean back</b> and <b>Lean fwd</b>: tilt the bike in the air. Hold Go and a lean button together</li>
+    </ul>
+    <p class="help-more">Land on both wheels for a burst of speed. <b>Palm shade</b> and <b>water</b> cool the engine. On big jumps, lean all the way round for a flip. Beat the <b>silver</b> and <b>gold</b> times for stars; your best run comes back as a ghost.</p>
+    <p class="tips-row"><button class="btn" id="tips-again" type="button">Show the start tips again</button> <span id="tips-note" aria-live="polite"></span></p>
     <form method="dialog"><button class="btn primary">Let's ride</button></form>
   </dialog>
 </body>

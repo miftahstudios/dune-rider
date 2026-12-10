@@ -4,12 +4,16 @@
 
 export const DT = 1 / 120;          // one physics step (seconds)
 export const STEP = 4;              // the ground is sampled every 4 units
-const G = 1500;                     // gravity
+const G = 900;                      // gravity in the air (light, so big jumps hang in the air)
+const G_SLOPE = 500;                // how much hills speed you up or slow you down on the ground
 const V_GAS = 440;                  // top speed on the throttle
 const V_TURBO = 600;                // top speed on turbo
 const V_POOL = 230;                 // top speed in a flood pool
 const BOOST = 70;                   // extra speed for a moment after a perfect landing
-const LEAN = 3.4;                   // how fast the bike turns in the air (radians per second)
+const LEAN = 6.2;                   // how fast the bike turns in the air (radians per second): a flip takes about a second
+const BRAKE = 950;                  // braking force on the ground
+const REVERSE = 140, V_REVERSE = 90; // after stopping, holding brake rolls the bike slowly backward
+const FLIP_SLACK = 0.6;             // a flip counts if the bike turned at least a full circle less this much
 const HEAT_UP = 34, HEAT_DOWN = 12, HEAT_COOL_ZONE = 70; // engine heat per second
 export const OVERHEAT_TIME = 2.2;   // engine stops this long when it overheats
 export const CRASH_TIME = 1.6;      // time to hop back on after a bad landing
@@ -26,6 +30,7 @@ export const KIND = { sand: 0, rock: 1, pool: 2, shade: 3 };
 //   ['bumps', n, len, h]            n rocky whoops
 //   ['pool', len]                   a flood pool: slows you, cools the engine
 //   ['shade', len]                  palm shade: cools the engine
+//   ['kicker', up, h, down, depth]  a big jump: a steep ramp up h, then a long slope down to depth below the start
 export function buildTrack(def) {
   const ys = [0], kinds = [KIND.sand], zones = [];
   let y = 0;
@@ -54,6 +59,16 @@ export function buildTrack(def) {
       for (let i = 1; i <= nu; i++) push(y + h * i / nu);
       for (let i = 1; i <= nt; i++) push(y + h);
       for (let i = 1; i <= nd; i++) push(y + h * (1 - i / nd));
+    } else if (type === 'kicker') {
+      const [, up, h, down, depth] = f;
+      const nu = Math.round(up / STEP), nd = Math.round(down / STEP);
+      for (let i = 1; i <= nu; i++) push(y + h * Math.pow(i / nu, 1.6)); // curves up: a launch ramp
+      // the landing: a short rounded crest, a long straight drop, then a smooth run-out at the bottom
+      const slopeShape = (t) => (t < 0.05 ? t / 0.05 : t > 0.7 ? (1 - t) / 0.3 : 1);
+      const total = h + depth, area = nd * 0.825;
+      let yy = y + h;
+      for (let i = 1; i <= nd; i++) { yy -= total * slopeShape((i - 0.5) / nd) / area; push(yy); }
+      y -= depth;
     } else if (type === 'bumps') {
       const [, count, len, h] = f;
       const n = Math.round(len / STEP);
@@ -88,6 +103,7 @@ export function newRider(T) {
   return {
     x, y: groundY(T, x), v: 0, vx: 0, vy: 0, ang: slopeAt(T, x), air: false,
     heat: 0, over: 0, crash: 0, boost: 0, tick: 0, finished: null, turbo: false, event: null,
+    spin: 0, airT: 0, lastAir: 0, flip: null, wheel: 0, ws: 0, braking: false,
   };
 }
 
@@ -101,10 +117,10 @@ export function predictLanding(T, r) {
   return { x, slope: 0, time: 5 };
 }
 
-// Advance one step. input: { gas, turbo, lean } with lean = +1 (back, nose up), -1 (forward), 0.
+// Advance one step. input: { gas, turbo, brake, lean } with lean = +1 (back, nose up), -1 (forward), 0.
 // assist: turn the bike toward the landing slope when there is no lean input (Easy landing).
 export function step(T, r, input, assist = false) {
-  r.event = null;
+  r.event = null; r.flip = null;
   r.tick++;
   const zoneKind = kindAt(T, r.x);
   if (r.crash > 0) {
@@ -117,7 +133,8 @@ export function step(T, r, input, assist = false) {
   const engine = r.over === 0;
   const gas = engine && (input.gas || input.turbo);
   const turbo = engine && input.turbo && gas;
-  r.turbo = turbo;
+  const brake = !!input.brake && !gas;
+  r.turbo = turbo; r.braking = brake;
 
   // Engine heat
   if (turbo) r.heat += HEAT_UP * DT; else coolDown(r, zoneKind, true);
@@ -131,19 +148,31 @@ export function step(T, r, input, assist = false) {
     let target = turbo ? V_TURBO : gas ? V_GAS : 0;
     if (r.boost > 0 && gas) target += BOOST;
     if (zoneKind === KIND.pool) target = Math.min(target, V_POOL);
-    let acc;
-    if (gas && r.v < target) acc = 1.3 * (target - r.v) + 40;
-    else if (r.v > target && gas) acc = -2.2 * (r.v - target);
-    else acc = -(50 + 0.45 * r.v) - (zoneKind === KIND.pool ? 400 : 0);
-    acc -= G * Math.sin(s) * 0.55;
-    r.v = Math.max(0, r.v + acc * DT);
-    const nx = r.x + r.v * Math.cos(s) * DT;
+    const pull = -G_SLOPE * Math.sin(s);
+    if (brake) {
+      // Brake: slow down hard, then (still holding) roll slowly backward, unless a downhill holds you still.
+      if (r.v > 0) { r.v += (-BRAKE + pull) * DT; if (r.v < 0) r.v = 0; }
+      else { const nv = r.v + (-REVERSE + pull) * DT; r.v = nv > 0 ? 0 : Math.max(-V_REVERSE, nv); }
+    } else if (r.v < 0) {
+      // rolling backward after braking: Go drives forward again, otherwise the bike stops
+      r.v += (gas ? 900 : 60 - 0.45 * r.v) * DT;
+      if (!gas && r.v > 0) r.v = 0;
+    } else {
+      let acc;
+      if (gas && r.v < target) acc = 1.3 * (target - r.v) + 40;
+      else if (r.v > target && gas) acc = -2.2 * (r.v - target);
+      else acc = -(50 + 0.45 * r.v) - (zoneKind === KIND.pool ? 400 : 0);
+      acc += pull;
+      r.v = Math.max(0, r.v + acc * DT);
+    }
+    r.ws = r.v / 9;
+    const nx = Math.max(START_X - 50, r.x + r.v * Math.cos(s) * DT);
     const s2 = slopeAt(T, nx);
     const vyNow = r.v * Math.sin(s), vyNext = r.v * Math.sin(s2);
     if ((vyNext - vyNow) / DT < -G && r.v > 60) {
       // The ground falls away faster than gravity can pull the bike down: take off.
       r.air = true; r.vx = r.v * Math.cos(s); r.vy = vyNow;
-      r.x = nx; r.y += r.vy * DT; r.ang = s;
+      r.x = nx; r.y += r.vy * DT; r.ang = s; r.spin = 0; r.airT = 0; r.launchSlope = s;
       r.event = 'takeoff';
     } else {
       r.x = nx; r.y = groundY(T, nx); r.ang = s2;
@@ -151,16 +180,26 @@ export function step(T, r, input, assist = false) {
   } else {
     r.vy -= G * DT; r.vx *= 1 - 0.02 * DT;
     r.x += r.vx * DT; r.y += r.vy * DT;
+    r.airT += DT;
+    // the back wheel: brake stops it spinning, the throttle spins it up
+    if (input.brake) r.ws *= 1 - 6 * DT; else if (gas) r.ws += (70 - r.ws) * 2 * DT;
+    const angBefore = r.ang;
     let lean = input.lean || 0;
     if (!lean && assist) {
       const p = predictLanding(T, r), d = wrap(p.slope - r.ang);
       if (Math.abs(d) > 0.02) r.ang += Math.sign(d) * Math.min(Math.abs(d), LEAN * 0.8 * DT);
     }
     r.ang += lean * LEAN * DT;
+    r.spin += r.ang - angBefore;
     const gy = groundY(T, r.x);
-    if (r.y <= gy) land(T, r, gy);
+    if (r.y <= gy) {
+      // Just after take-off, still rising over the last bit of the lip: ride over it, don't count a landing.
+      if (r.vy > 0 && r.airT < 0.06) r.y = gy;
+      else land(T, r, gy);
+    }
   }
 
+  r.wheel += r.ws * DT;
   if (r.finished === null && r.x >= T.finish) {
     // the exact moment the front of the bike crossed the line
     const back = (r.x - T.finish) / Math.max(1, r.air ? r.vx : r.v * Math.cos(r.ang));
@@ -180,7 +219,12 @@ function land(T, r, gy) {
   const s = slopeAt(T, r.x);
   const diff = Math.abs(wrap(r.ang - s));
   const along = Math.max(0, r.vx * Math.cos(s) + r.vy * Math.sin(s));
-  r.air = false; r.y = gy; r.ang = s;
+  // Count flips against the ground, not the sky: from the launch slope round to the landing slope.
+  const rel = r.spin - (s - (r.launchSlope ?? s));
+  const turns = Math.floor((Math.abs(rel) + FLIP_SLACK) / (2 * Math.PI));
+  r.lastAir = r.airT;
+  if (turns > 0 && diff < 0.6) r.flip = { n: turns, dir: rel > 0 ? 'back' : 'front' }; // a flip that ends in a crash counts for nothing
+  r.air = false; r.y = gy; r.ang = s; r.spin = 0;
   if (diff < 0.12) { r.v = along; r.boost = 0.8; r.event = 'perfect'; }
   else if (diff < 0.32) { r.v = along; r.event = 'clean'; }
   else if (diff < 0.6) { r.v = along * 0.55; r.event = 'rough'; }

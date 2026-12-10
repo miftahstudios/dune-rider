@@ -1,6 +1,6 @@
 // Offline support. Network first, so players always get the latest version when online;
 // the cached copy is used only when the network fails (offline play).
-const VERSION = 'dune-rider-v1';
+const VERSION = 'dune-rider-v2';
 const FILES = ['./', 'index.html', 'style.css', 'game.js', 'sim.js', 'tracks.js', 'draw.js', 'icon.svg', 'manifest.webmanifest'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {

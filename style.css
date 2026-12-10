@@ -31,7 +31,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 main { flex: 1; min-height: 0; overflow-y: auto; width: 100%; max-width: 760px; margin: 0 auto; padding: 0.75rem; }
 main:has(#race:not([hidden])) { max-width: 1200px; padding: 0.5rem; overflow: hidden; }
-.intro { color: var(--muted); margin: 0.25rem 0 0.75rem; }
+.intro { color: var(--muted); margin: 0.25rem 0 0.4rem; }
+.controls-line { font-size: 0.88rem; color: var(--muted); margin: 0 0 0.75rem; }
+.controls-line b { color: var(--text); }
+kbd { font: 700 0.78rem/1 system-ui, sans-serif; display: inline-block; padding: 0.18rem 0.38rem; border-radius: 6px; background: var(--bg); border: 1px solid var(--line-strong); border-bottom-width: 2px; color: var(--text); white-space: nowrap; }
 
 /* Options */
 .opts { display: grid; gap: 0.6rem; margin-bottom: 1rem; }
@@ -83,23 +86,37 @@ main:has(#race:not([hidden])) { max-width: 1200px; padding: 0.5rem; overflow: hi
 .btn.primary { background: var(--gold); color: #1a1405; border-color: var(--gold); }
 .btn:hover { border-color: var(--gold-bright); }
 
-/* The riding buttons: lean on the left thumb, Turbo and Go on the right */
+/* The keyboard legend: a slim bar under the track */
+.legend { flex: none; margin: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.25rem 0.85rem; font-size: 0.8rem; color: var(--muted); }
+.legend span { white-space: nowrap; }
+@media (hover: none) and (pointer: coarse) { .legend { display: none; } } /* touch-only devices: the buttons say it all */
+
+/* The riding buttons: Brake and the lean buttons on the left thumb, Turbo and Go on the right, the heat between */
 .pad {
-  flex: none; display: grid; gap: 0.45rem;
-  grid-template-columns: 1fr 1fr 1.1fr 1.5fr; grid-template-rows: auto 64px;
-  grid-template-areas: ". . heat heat" "back fwd turbo go";
+  flex: none; display: grid; gap: 0.4rem;
+  grid-template-columns: 1fr 1fr 1fr 1.4fr 1.1fr 1.4fr; grid-template-rows: 64px;
+  grid-template-areas: "brake back fwd heat turbo go";
   user-select: none; -webkit-user-select: none; touch-action: none;
 }
-.pad button { border-radius: 14px; background: var(--surface); border: 1px solid var(--line-strong); font-size: 1.5rem; font-weight: 800; line-height: 1; display: grid; place-items: center; align-content: center; touch-action: none; -webkit-touch-callout: none; }
-.pad button small { font-size: 0.7rem; font-weight: 600; color: var(--muted); margin-top: 0.15rem; }
+.pad button { border-radius: 14px; background: var(--surface); border: 1px solid var(--line-strong); font-size: 1.35rem; font-weight: 800; line-height: 1; display: grid; place-items: center; align-content: center; touch-action: none; -webkit-touch-callout: none; padding: 0 0.15rem; }
+.pad button small { font-size: 0.74rem; font-weight: 700; color: var(--text); margin-top: 0.2rem; text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap; }
+.pad .brake { grid-area: brake; border-color: #a04a40; color: #ff8a7a; }
 .pad [data-k="back"] { grid-area: back; }
 .pad [data-k="fwd"] { grid-area: fwd; }
-.pad .turbo { grid-area: turbo; font-size: 1.05rem; border-color: #b8682a; }
-.pad .go { grid-area: go; font-size: 1.25rem; background: var(--gold); color: #1a1405; border-color: var(--gold); }
+.pad .turbo { grid-area: turbo; border-color: #b8682a; color: #ffb36a; }
+.pad .go { grid-area: go; background: var(--gold); color: #1a1405; border-color: var(--gold); }
+.pad .go small { color: #1a1405; }
+.heat { flex-direction: column; justify-content: center; align-items: stretch; }
+@media (max-width: 620px) {
+  /* narrow phones: the heat bar sits as a thin row above the buttons */
+  .pad { grid-template-columns: 1fr 1fr 1fr 1.05fr 1.3fr; grid-template-rows: auto 64px; grid-template-areas: "heat heat heat heat heat" "brake back fwd turbo go"; }
+  .heat { flex-direction: row; align-items: center; }
+  .pad button small { font-size: 0.66rem; letter-spacing: 0; }
+}
 .pad button.on { filter: brightness(1.35); transform: scale(0.97); }
 .pad .go.on { filter: brightness(1.15); }
-.heat { grid-area: heat; display: flex; align-items: center; gap: 0.5rem; font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
-.heat-bar { flex: 1; height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }
+.heat { grid-area: heat; display: flex; gap: 0.3rem 0.5rem; font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.heat-bar { flex: 1; min-height: 10px; max-height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }
 .heat-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #6fbf73, #e8c84a 60%, #e07a6a); }
 .heat.hot { color: var(--hot); font-weight: 700; }
 .heat.hot .heat-bar { outline: 2px solid var(--hot); }
@@ -107,7 +124,23 @@ main:has(#race:not([hidden])) { max-width: 1200px; padding: 0.5rem; overflow: hi
 dialog { max-width: min(540px, 94vw); border-radius: 16px; border: 1px solid var(--gold); background: var(--surface); color: var(--text); padding: 1.1rem; }
 dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 dialog h2 { margin-top: 0; color: var(--gold-bright); font-size: 1.15rem; }
-dialog ul { padding-left: 1.2em; display: grid; gap: 0.35rem; }
+dialog ul { padding-left: 1.2em; display: grid; gap: 0.3rem; margin: 0.3rem 0 0.6rem; }
+dialog h3 { margin: 0.6rem 0 0; font-size: 1rem; color: var(--gold-bright); }
+.help-more { color: var(--muted); font-size: 0.92rem; }
+.tips-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-size: 0.88rem; color: var(--muted); }
+
+/* First-race tips on the start line */
+.intro-card { top: 46%; }
+.intro-card .intro-big { color: var(--text); font-size: 1.05rem; margin: 0.3rem 0 0.6rem; }
+.intro-pics { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem 0.7rem; margin-bottom: 0.5rem; }
+.pic { display: inline-flex; align-items: center; gap: 0.25rem; }
+.mini { font-style: normal; font-weight: 700; font-size: 0.78rem; padding: 0.28rem 0.5rem; border-radius: 9px; background: var(--bg); border: 1px solid var(--line-strong); }
+.mini.go { background: var(--gold); color: #1a1405; border-color: var(--gold); }
+.mini.brake { color: #ff8a7a; border-color: #a04a40; }
+.mini.turbo { color: #ffb36a; border-color: #b8682a; }
+.intro-go { color: var(--gold-bright) !important; font-weight: 800; margin: 0 !important; animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.45; } }
+.res-flips { color: var(--gold-bright) !important; font-weight: 700; }
 
 /* Small or short windows */
 @media (max-width: 420px) {
@@ -117,20 +150,24 @@ dialog ul { padding-left: 1.2em; display: grid; gap: 0.35rem; }
 }
 @media (max-height: 560px) {
   .top { padding: 0.3rem 0.6rem; }
-  .pad { grid-template-rows: auto 52px; gap: 0.3rem; }
+  .pad { grid-template-rows: 52px; gap: 0.3rem; }
+  .intro-card .intro-big { font-size: 0.95rem; margin: 0.1rem 0 0.3rem; }
+  .intro-pics { gap: 0.25rem 0.5rem; margin-bottom: 0.3rem; }
   .time { font-size: 1.3rem; }
   .say.big { font-size: 2.6rem; }
 }
 /* Wide but short (a phone turned sideways): lean buttons left of the track, Turbo and Go on the right */
 @media (min-aspect-ratio: 16/10) and (max-height: 520px) {
   #race {
-    display: grid; grid-template-columns: 92px 1fr 140px; grid-template-rows: auto auto 1fr 1fr; gap: 0.4rem;
-    grid-template-areas: "bar bar bar" "back stage heat" "back stage turbo" "fwd stage go";
+    display: grid; grid-template-columns: 96px 1fr 132px; grid-template-rows: auto auto 1fr 1fr 1fr; gap: 0.35rem;
+    grid-template-areas: "bar bar bar" "brake stage heat" "brake stage turbo" "back stage go" "fwd stage go";
   }
+  .legend { display: none; }
+  .pad button small { font-size: 0.66rem; }
   .race-bar { grid-area: bar; }
   .stage { grid-area: stage; }
   .pad { display: contents; }
   .heat { flex-direction: column-reverse; align-items: stretch; gap: 0.2rem; }
   .heat-bar { flex: none; }
 }
-@media (prefers-reduced-motion: reduce) { .pad button.on { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .pad button.on { transform: none; } .intro-go { animation: none; } }

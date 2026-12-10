@@ -238,7 +238,8 @@ function rider(ctx, x, y, ang, s, kit, R, tick) {
     ctx.fillStyle = 'rgba(255,190,90,0.8)'; const f = (tick % 6) / 6;
     ctx.beginPath(); ctx.arc(-26 - f * 10, -20, 4 + f * 3, 0, 7); ctx.fill();
   }
-  bike(ctx, kit, tick, false);
+  bike(ctx, kit, R.wheel ?? tick * 0.4, false);
+  if (R.braking && !R.ghost) { ctx.fillStyle = '#ff4a3a'; ctx.beginPath(); ctx.arc(-26, -19, 2.6, 0, 7); ctx.fill(); } // brake light
   // rider: legs, body, arms, helmet. Long sleeves, gloves, boots.
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   ctx.strokeStyle = kit.suit; ctx.lineWidth = 7;
@@ -261,12 +262,12 @@ function helmet(ctx, kit, x, y, tilt) {
   ctx.restore();
 }
 
-function bike(ctx, kit, tick, lying) {
+function bike(ctx, kit, spin, lying) {
   // canvas y points down; the bike is drawn above y = 0
   const wheel = (cx) => {
     ctx.fillStyle = '#1e1e1e'; ctx.beginPath(); ctx.arc(cx, -9, 9, 0, 7); ctx.fill();
     ctx.fillStyle = '#8c8c8c'; ctx.beginPath(); ctx.arc(cx, -9, 3.5, 0, 7); ctx.fill();
-    if (!lying) { ctx.strokeStyle = '#555'; ctx.lineWidth = 1.2; const a = tick * 0.4; ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * 8, -9 + Math.sin(a) * 8); ctx.lineTo(cx - Math.cos(a) * 8, -9 - Math.sin(a) * 8); ctx.stroke(); }
+    if (!lying) { ctx.strokeStyle = '#555'; ctx.lineWidth = 1.2; const a = spin; ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * 8, -9 + Math.sin(a) * 8); ctx.lineTo(cx - Math.cos(a) * 8, -9 - Math.sin(a) * 8); ctx.stroke(); }
   };
   wheel(-16); wheel(17);
   ctx.strokeStyle = '#3a3a3a'; ctx.lineWidth = 3; ctx.lineCap = 'round';
