@@ -1,0 +1,233 @@
+// Dune Rider: the riding rules. Shared by the game, the track maker and the time checker.
+// Everything here is exactly repeatable: a fixed time step and no randomness anywhere,
+// so the same button presses always give the same run, and the target times are fair.
+
+export const DT = 1 / 120;          // one physics step (seconds)
+export const STEP = 4;              // the ground is sampled every 4 units
+const G = 1500;                     // gravity
+const V_GAS = 440;                  // top speed on the throttle
+const V_TURBO = 600;                // top speed on turbo
+const V_POOL = 230;                 // top speed in a flood pool
+const BOOST = 70;                   // extra speed for a moment after a perfect landing
+const LEAN = 3.4;                   // how fast the bike turns in the air (radians per second)
+const HEAT_UP = 34, HEAT_DOWN = 12, HEAT_COOL_ZONE = 70; // engine heat per second
+export const OVERHEAT_TIME = 2.2;   // engine stops this long when it overheats
+export const CRASH_TIME = 1.6;      // time to hop back on after a bad landing
+export const START_X = 60;
+
+export const KIND = { sand: 0, rock: 1, pool: 2, shade: 3 };
+
+// ── Building a track from its list of features ──
+// Each feature adds to the ground, left to right:
+//   ['flat', len]                   level ground
+//   ['hill', len, h]                a smooth dune (h may be negative for a dip)
+//   ['table', up, h, top, down]     ramp up, flat top, slope down (a tabletop jump)
+//   ['step', len, h]                a smooth climb (h > 0) or descent (h < 0)
+//   ['bumps', n, len, h]            n rocky whoops
+//   ['pool', len]                   a flood pool: slows you, cools the engine
+//   ['shade', len]                  palm shade: cools the engine
+export function buildTrack(def) {
+  const ys = [0], kinds = [KIND.sand], zones = [];
+  let y = 0;
+  const push = (yy, k = KIND.sand) => { ys.push(yy); kinds.push(k); };
+  const xNow = () => (ys.length - 1) * STEP;
+  for (const f of def.feats) {
+    const [type] = f;
+    if (type === 'flat' || type === 'shade') {
+      const n = Math.round(f[1] / STEP), from = xNow();
+      for (let i = 1; i <= n; i++) push(y, type === 'shade' ? KIND.shade : KIND.sand);
+      if (type === 'shade') zones.push({ kind: 'shade', from, to: xNow() });
+    } else if (type === 'pool') {
+      const n = Math.round(f[1] / STEP), from = xNow();
+      for (let i = 1; i <= n; i++) { const t = i / n; push(y - 10 * Math.sin(Math.PI * t), KIND.pool); }
+      zones.push({ kind: 'pool', from, to: xNow() });
+    } else if (type === 'hill') {
+      const n = Math.round(f[1] / STEP), h = f[2];
+      for (let i = 1; i <= n; i++) push(y + h * (1 - Math.cos(2 * Math.PI * i / n)) / 2);
+    } else if (type === 'step') {
+      const n = Math.round(f[1] / STEP), h = f[2];
+      for (let i = 1; i <= n; i++) push(y + h * (1 - Math.cos(Math.PI * i / n)) / 2);
+      y += h;
+    } else if (type === 'table') {
+      const [, up, h, top, down] = f;
+      const nu = Math.round(up / STEP), nt = Math.round(top / STEP), nd = Math.round(down / STEP);
+      for (let i = 1; i <= nu; i++) push(y + h * i / nu);
+      for (let i = 1; i <= nt; i++) push(y + h);
+      for (let i = 1; i <= nd; i++) push(y + h * (1 - i / nd));
+    } else if (type === 'bumps') {
+      const [, count, len, h] = f;
+      const n = Math.round(len / STEP);
+      for (let b = 0; b < count; b++) for (let i = 1; i <= n; i++) push(y + h * (1 - Math.abs(2 * i / n - 1)), KIND.rock);
+    }
+  }
+  const h = Float64Array.from(ys);
+  const len = (h.length - 1) * STEP;
+  return { ...def, h, kinds: Uint8Array.from(kinds), zones, len, finish: len - 500 };
+}
+
+export function groundY(T, x) {
+  const i = x / STEP;
+  if (i <= 0) return T.h[0];
+  if (i >= T.h.length - 1) return T.h[T.h.length - 1];
+  const a = Math.floor(i), f = i - a;
+  return T.h[a] + (T.h[a + 1] - T.h[a]) * f;
+}
+export function slopeAt(T, x) {
+  return Math.atan2(groundY(T, x + STEP) - groundY(T, x - STEP), 2 * STEP);
+}
+export function kindAt(T, x) {
+  const i = Math.round(x / STEP);
+  return T.kinds[Math.max(0, Math.min(T.kinds.length - 1, i))];
+}
+
+const wrap = (a) => { a %= 2 * Math.PI; if (a > Math.PI) a -= 2 * Math.PI; if (a < -Math.PI) a += 2 * Math.PI; return a; };
+
+// ── One rider ──
+export function newRider(T) {
+  const x = START_X;
+  return {
+    x, y: groundY(T, x), v: 0, vx: 0, vy: 0, ang: slopeAt(T, x), air: false,
+    heat: 0, over: 0, crash: 0, boost: 0, tick: 0, finished: null, turbo: false, event: null,
+  };
+}
+
+// Where a bike in the air will touch down, so a rider (or Easy landing) can line up with the ground.
+export function predictLanding(T, r) {
+  let { x, y, vy } = r; const vx = r.vx, d = 1 / 60;
+  for (let i = 0; i < 300; i++) {
+    vy -= G * d; x += vx * d; y += vy * d;
+    if (y <= groundY(T, x)) return { x, slope: slopeAt(T, x), time: (i + 1) * d };
+  }
+  return { x, slope: 0, time: 5 };
+}
+
+// Advance one step. input: { gas, turbo, lean } with lean = +1 (back, nose up), -1 (forward), 0.
+// assist: turn the bike toward the landing slope when there is no lean input (Easy landing).
+export function step(T, r, input, assist = false) {
+  r.event = null;
+  r.tick++;
+  const zoneKind = kindAt(T, r.x);
+  if (r.crash > 0) {
+    r.crash -= DT;
+    if (r.crash <= 0) { r.crash = 0; r.air = false; r.y = groundY(T, r.x); r.v = 0; r.ang = slopeAt(T, r.x); r.event = 'back-on'; }
+    coolDown(r, zoneKind, false);
+    return r;
+  }
+  if (r.over > 0) { r.over -= DT; if (r.over <= 0) { r.over = 0; r.event = 'cooled'; } }
+  const engine = r.over === 0;
+  const gas = engine && (input.gas || input.turbo);
+  const turbo = engine && input.turbo && gas;
+  r.turbo = turbo;
+
+  // Engine heat
+  if (turbo) r.heat += HEAT_UP * DT; else coolDown(r, zoneKind, true);
+  if (turbo && (zoneKind === KIND.shade || zoneKind === KIND.pool)) r.heat -= HEAT_COOL_ZONE * DT;
+  if (r.heat >= 100) { r.heat = 100; r.over = OVERHEAT_TIME; r.event = 'overheat'; }
+  if (r.heat < 0) r.heat = 0;
+  if (r.boost > 0) r.boost -= DT;
+
+  if (!r.air) {
+    const s = slopeAt(T, r.x);
+    let target = turbo ? V_TURBO : gas ? V_GAS : 0;
+    if (r.boost > 0 && gas) target += BOOST;
+    if (zoneKind === KIND.pool) target = Math.min(target, V_POOL);
+    let acc;
+    if (gas && r.v < target) acc = 1.3 * (target - r.v) + 40;
+    else if (r.v > target && gas) acc = -2.2 * (r.v - target);
+    else acc = -(50 + 0.45 * r.v) - (zoneKind === KIND.pool ? 400 : 0);
+    acc -= G * Math.sin(s) * 0.55;
+    r.v = Math.max(0, r.v + acc * DT);
+    const nx = r.x + r.v * Math.cos(s) * DT;
+    const s2 = slopeAt(T, nx);
+    const vyNow = r.v * Math.sin(s), vyNext = r.v * Math.sin(s2);
+    if ((vyNext - vyNow) / DT < -G && r.v > 60) {
+      // The ground falls away faster than gravity can pull the bike down: take off.
+      r.air = true; r.vx = r.v * Math.cos(s); r.vy = vyNow;
+      r.x = nx; r.y += r.vy * DT; r.ang = s;
+      r.event = 'takeoff';
+    } else {
+      r.x = nx; r.y = groundY(T, nx); r.ang = s2;
+    }
+  } else {
+    r.vy -= G * DT; r.vx *= 1 - 0.02 * DT;
+    r.x += r.vx * DT; r.y += r.vy * DT;
+    let lean = input.lean || 0;
+    if (!lean && assist) {
+      const p = predictLanding(T, r), d = wrap(p.slope - r.ang);
+      if (Math.abs(d) > 0.02) r.ang += Math.sign(d) * Math.min(Math.abs(d), LEAN * 0.8 * DT);
+    }
+    r.ang += lean * LEAN * DT;
+    const gy = groundY(T, r.x);
+    if (r.y <= gy) land(T, r, gy);
+  }
+
+  if (r.finished === null && r.x >= T.finish) {
+    // the exact moment the front of the bike crossed the line
+    const back = (r.x - T.finish) / Math.max(1, r.air ? r.vx : r.v * Math.cos(r.ang));
+    r.finished = Math.max(0, r.tick * DT - back);
+    r.event = 'finish';
+  }
+  return r;
+}
+
+function coolDown(r, zoneKind, engineOn) {
+  r.heat -= (r.over > 0 ? 20 : HEAT_DOWN) * DT;
+  if (zoneKind === KIND.shade || zoneKind === KIND.pool) r.heat -= HEAT_COOL_ZONE * DT;
+  if (!engineOn && r.heat < 0) r.heat = 0;
+}
+
+function land(T, r, gy) {
+  const s = slopeAt(T, r.x);
+  const diff = Math.abs(wrap(r.ang - s));
+  const along = Math.max(0, r.vx * Math.cos(s) + r.vy * Math.sin(s));
+  r.air = false; r.y = gy; r.ang = s;
+  if (diff < 0.12) { r.v = along; r.boost = 0.8; r.event = 'perfect'; }
+  else if (diff < 0.32) { r.v = along; r.event = 'clean'; }
+  else if (diff < 0.6) { r.v = along * 0.55; r.event = 'rough'; }
+  else { r.v = 0; r.crash = CRASH_TIME; r.event = 'crash'; r.crashAng = r.ang; }
+}
+
+// ── Computer riders: used for the rival riders and to prove the target times. ──
+// A rider is a set of habits: when to use the turbo, how quickly to react in the air,
+// and how carefully to line up a landing. The same habits always give the same ride.
+export const HABITS = {
+  best: { hi: 97, lo: 55, react: 0, aim: 0, shadeTurbo: true, cap: 1e9 },
+  blue: { hi: 85, lo: 45, react: 9, aim: 0.06, shadeTurbo: true, cap: 505 },  // rival: a little slower than gold
+  red: { hi: 70, lo: 30, react: 16, aim: 0.13, shadeTurbo: false, cap: 425 }, // rival: beatable without the turbo
+  steady: { hi: 0, lo: 0, react: 30, aim: 0.2, shadeTurbo: false, cap: 1e9 }, // never uses the turbo
+};
+
+export function newBot(habits) { return { habits, latch: false, airTicks: 0 }; }
+
+export function botInput(T, r, bot) {
+  const H = bot.habits;
+  const k = kindAt(T, r.x);
+  const coolAhead = H.shadeTurbo && (k === KIND.shade || k === KIND.pool);
+  if (r.heat >= H.hi && !coolAhead) bot.latch = false;
+  else if (r.heat <= H.lo) bot.latch = H.hi > 0;
+  let lean = 0;
+  if (r.air) {
+    bot.airTicks++;
+    if (bot.airTicks > H.react) {
+      const p = predictLanding(T, r);
+      const d = wrap(p.slope + H.aim - r.ang);
+      if (Math.abs(d) > LEAN * DT) lean = Math.sign(d);
+    }
+  } else bot.airTicks = 0;
+  // A rival keeps to a steady pace: off the throttle while faster than its cruising speed.
+  const cruising = !r.air && r.v > H.cap;
+  return { gas: !cruising, turbo: !cruising && bot.latch && r.over === 0, lean };
+}
+
+// Ride a whole track with a computer rider. Returns the finish time and what happened.
+export function botRun(T, habits, maxSeconds = 300) {
+  const r = newRider(T), b = newBot(habits);
+  let crashes = 0, overheats = 0;
+  const ticks = Math.round(maxSeconds / DT);
+  for (let i = 0; i < ticks && r.finished === null; i++) {
+    step(T, r, botInput(T, r, b));
+    if (r.event === 'crash') crashes++;
+    if (r.event === 'overheat') overheats++;
+  }
+  return { time: r.finished, crashes, overheats };
+}

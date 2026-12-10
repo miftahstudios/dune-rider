@@ -1,0 +1,10 @@
+{
+  "name": "Dune Rider",
+  "short_name": "Dune Rider",
+  "description": "A free desert motocross game from Miftah Studios.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#06170f",
+  "theme_color": "#06170f",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

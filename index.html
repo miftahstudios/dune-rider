@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Dune Rider</title>
+  <meta name="description" content="A free desert motocross game from Miftah Studios. Ride over dunes, time your jumps, lean to land cleanly and keep the engine cool.">
+  <meta name="theme-color" content="#06170f">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="game.js"></script>
+</head>
+<body>
+  <header class="top">
+    <button class="icon-btn" id="back" hidden aria-label="Back to the tracks">←</button>
+    <h1>Dune Rider</h1>
+    <button class="icon-btn" id="help-btn" aria-label="How to play">?</button>
+    <button class="icon-btn" id="mute" aria-label="Sound on" aria-pressed="false">🔊</button>
+  </header>
+
+  <main>
+    <!-- Home: options and the tracks -->
+    <section id="home">
+      <p class="intro">Race across the desert. Time your jumps, lean to land cleanly, and keep the engine cool.</p>
+      <div class="opts">
+        <div class="opt">
+          <p class="opt-label" id="easy-label"><b>Easy landing</b> <small>The bike straightens itself before it lands.</small></p>
+          <div class="seg" id="easy" role="radiogroup" aria-labelledby="easy-label">
+            <button role="radio" data-v="auto">First region</button>
+            <button role="radio" data-v="on">Always</button>
+            <button role="radio" data-v="off">Off</button>
+          </div>
+        </div>
+        <div class="opt">
+          <p class="opt-label" id="kit-label"><b>Your colours</b></p>
+          <div class="kits" id="kits" role="radiogroup" aria-labelledby="kit-label"></div>
+        </div>
+      </div>
+      <div id="regions"></div>
+    </section>
+
+    <!-- A race -->
+    <section id="race" hidden>
+      <div class="race-bar">
+        <p id="where"></p>
+        <button class="icon-btn small" id="pause-btn" aria-label="Pause">❚❚</button>
+      </div>
+      <div class="stage" id="stage">
+        <canvas id="cv" aria-label="The race track" role="img"></canvas>
+        <div class="hud">
+          <div><p class="time" id="time">0.0</p><p class="targets" id="targets"></p></div>
+          <p class="pos" id="pos"></p>
+        </div>
+        <p class="say" id="say" aria-live="polite"></p>
+        <div class="card" id="paused" hidden>
+          <h2>Paused</h2>
+          <div class="btns">
+            <button class="btn primary" id="resume">Keep riding</button>
+            <button class="btn" id="restart">Start again</button>
+            <button class="btn" id="quit">All tracks</button>
+          </div>
+        </div>
+        <div class="card" id="result" hidden>
+          <p class="stars" id="res-stars"></p>
+          <h2 id="res-title"></h2>
+          <p id="res-text"></p>
+          <div class="btns">
+            <button class="btn primary" id="next">Next track</button>
+            <button class="btn" id="again">Ride again</button>
+            <button class="btn" id="to-home">All tracks</button>
+          </div>
+        </div>
+      </div>
+      <div class="pad" id="pad">
+        <button data-k="back" aria-label="Lean back">↶<small>Lean back</small></button>
+        <button data-k="fwd" aria-label="Lean forward">↷<small>Lean fwd</small></button>
+        <div class="heat" aria-label="Engine heat">
+          <span class="heat-bar"><i id="heat-fill"></i></span><span id="heat-num">Engine 0%</span>
+        </div>
+        <button data-k="turbo" class="turbo" aria-label="Turbo">Turbo</button>
+        <button data-k="go" class="go" aria-label="Go">Go</button>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="help">
+    <h2>How to ride</h2>
+    <ul>
+      <li>Hold <b>Go</b> to ride. Hold <b>Turbo</b> to go faster, but it heats the engine. If it gets too hot, the engine stops until it cools.</li>
+      <li><b>Palm shade</b> and <b>water</b> cool the engine.</li>
+      <li>In the air, <b>lean back</b> or <b>lean forward</b> so the bike matches the ground. A straight landing gives a burst of speed.</li>
+      <li>Beat the <b>silver</b> and <b>gold</b> times for more stars. Your best run comes back as a faint ghost to race.</li>
+      <li>Keys: <b>Space</b> or <b>→</b> go, <b>Shift</b> turbo, <b>↑</b> lean back, <b>↓</b> lean forward, <b>R</b> restart, <b>Esc</b> pause.</li>
+    </ul>
+    <form method="dialog"><button class="btn primary">Let's ride</button></form>
+  </dialog>
+</body>
+</html>

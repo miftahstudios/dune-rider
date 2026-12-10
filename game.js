@@ -1,0 +1,345 @@
+// Dune Rider: screens, controls, the race loop, ghosts, rivals, saving and sound.
+import { DT, buildTrack, newRider, step, botInput, newBot, botRun, HABITS, KIND, kindAt } from './sim.js';
+import { REGIONS, TRACKS } from './tracks.js';
+import { makeView, resizeView, followCamera, render, KITS, RIVAL_KITS, kitIcon } from './draw.js';
+
+// ── Saving (on this device only) ──
+const KEY = 'dune-rider-v1';
+const GHOST_KEY = (id) => `dune-rider-ghost-${id}`;
+let save = { best: {}, stars: {}, muted: false, easy: 'auto', kit: 0, seenHelp: false };
+try { save = { ...save, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* start fresh */ }
+const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* storage full or blocked */ } };
+
+const OPEN_AT = 4; // tracks with a star needed in a region to open the next
+const inRegion = (r) => TRACKS.filter((t) => t.region === r);
+const starsOf = (id) => save.stars[id] || 0;
+const regionOpen = (r) => r === 1 || inRegion(r - 1).filter((t) => starsOf(t.id) > 0).length >= OPEN_AT;
+const fmt = (t) => { const m = Math.floor(t / 60), s = t - m * 60; return m ? `${m}:${s.toFixed(1).padStart(4, '0')}` : s.toFixed(1); };
+const ordinal = (n) => ['1st', '2nd', '3rd'][n - 1] || `${n}th`;
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+
+// ── Sound: synthesised effects and an engine hum. No music. ──
+let audio, noiseBuf, engine = null;
+const ac = () => (audio ||= new (window.AudioContext || window.webkitAudioContext)());
+function tone(freq, start, dur, vol, type = 'triangle', drop = 0.6) {
+  if (save.muted) return;
+  try {
+    const a = ac(), t = a.currentTime + start, o = a.createOscillator(), g = a.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(freq * drop, t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.02);
+  } catch { /* audio unavailable */ }
+}
+function hiss(vol, freq, type = 'lowpass') {
+  if (save.muted) return;
+  try {
+    const a = ac();
+    if (!noiseBuf) { noiseBuf = a.createBuffer(1, a.sampleRate * 0.5, a.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length); }
+    const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+    s.buffer = noiseBuf; f.type = type; f.frequency.value = freq; g.gain.value = vol;
+    s.connect(f).connect(g).connect(a.destination); s.start();
+  } catch { /* audio unavailable */ }
+}
+const sound = {
+  beep: () => tone(620, 0, 0.12, 0.12, 'sine', 1),
+  go: () => tone(930, 0, 0.25, 0.14, 'sine', 1),
+  land: () => { tone(90, 0, 0.12, 0.25, 'sine', 0.5); hiss(0.05, 700); },
+  perfect: () => { tone(90, 0, 0.12, 0.2, 'sine', 0.5); tone(880, 0.03, 0.12, 0.07, 'triangle', 1.2); },
+  crash: () => { hiss(0.12, 500); tone(70, 0, 0.3, 0.25, 'sine', 0.5); },
+  overheat: () => { hiss(0.08, 2500, 'highpass'); tone(300, 0, 0.4, 0.08, 'square', 0.5); },
+  cool: () => hiss(0.05, 3000, 'highpass'),
+  flourish: () => [[0, 150, 0.5], [0.16, 150, 0.4], [0.32, 210, 0.45], [0.56, 120, 0.6]].forEach(([s, f, v]) => tone(f, s, 0.35, v, 'sine', 0.4)),
+};
+function engineStart() {
+  if (save.muted || engine) return;
+  try {
+    const a = ac(); if (a.state === 'suspended') a.resume();
+    const o = a.createOscillator(), f = a.createBiquadFilter(), g = a.createGain();
+    o.type = 'sawtooth'; o.frequency.value = 45; f.type = 'lowpass'; f.frequency.value = 520; g.gain.value = 0;
+    o.connect(f).connect(g).connect(a.destination); o.start(); engine = { o, g };
+  } catch { /* audio unavailable */ }
+}
+function engineSet(v, turbo, on) {
+  if (!engine) return;
+  const t = ac().currentTime;
+  engine.o.frequency.setTargetAtTime(42 + v * 0.16 + (turbo ? 16 : 0), t, 0.06);
+  engine.g.gain.setTargetAtTime(on && !save.muted ? 0.028 : 0, t, 0.08);
+}
+function engineStop() {
+  if (!engine) return;
+  const e = engine; engine = null;
+  try { e.g.gain.setTargetAtTime(0, ac().currentTime, 0.04); setTimeout(() => { try { e.o.stop(); } catch { /* already stopped */ } }, 300); } catch { /* audio unavailable */ }
+}
+
+// ── Elements ──
+const $ = (id) => document.getElementById(id);
+const el = {
+  home: $('home'), race: $('race'), regions: $('regions'), back: $('back'), mute: $('mute'), helpBtn: $('help-btn'), help: $('help'),
+  easy: $('easy'), kits: $('kits'), where: $('where'), pauseBtn: $('pause-btn'), stage: $('stage'), cv: $('cv'),
+  time: $('time'), targets: $('targets'), pos: $('pos'), say: $('say'), paused: $('paused'), resume: $('resume'), restart: $('restart'), quit: $('quit'),
+  result: $('result'), resStars: $('res-stars'), resTitle: $('res-title'), resText: $('res-text'), next: $('next'), again: $('again'), toHome: $('to-home'),
+  pad: $('pad'), heatFill: $('heat-fill'), heatNum: $('heat-num'),
+};
+const V = makeView(el.cv);
+
+// ── Home ──
+function renderHome() {
+  el.regions.innerHTML = '';
+  for (const R of REGIONS) {
+    const open = regionOpen(R.n), list = inRegion(R.n);
+    const done = list.filter((t) => starsOf(t.id) > 0).length;
+    const box = document.createElement('section'); box.className = 'region';
+    box.innerHTML = `<h2>${R.name}</h2><p class="sub">${open ? `${R.blurb} ${done} of 5 with a star.` : `Opens when 4 tracks in ${REGIONS[R.n - 2].name} have a star.`}</p>`;
+    const grid = document.createElement('div'); grid.className = 'tracks';
+    for (const t of list) {
+      const b = document.createElement('button'); b.className = 'tr'; b.disabled = !open;
+      const s = starsOf(t.id), best = save.best[t.id];
+      b.innerHTML = `<b>${t.n}</b><span class="st">${'★'.repeat(s)}</span><span class="bt">${best ? fmt(best) : ''}</span>`;
+      b.title = t.name;
+      b.setAttribute('aria-label', `${t.name}${open ? `, ${s} of 3 stars${best ? `, best ${fmt(best)} seconds` : ''}` : ', locked'}`);
+      b.onclick = () => { location.hash = `t=${t.id}`; };
+      grid.append(b);
+    }
+    box.append(grid); el.regions.append(box);
+  }
+  for (const b of el.easy.children) b.setAttribute('aria-checked', String(b.dataset.v === save.easy));
+  [...el.kits.children].forEach((b, i) => b.setAttribute('aria-checked', String(i === save.kit)));
+}
+for (const b of el.easy.children) b.onclick = () => { save.easy = b.dataset.v; store(); renderHome(); };
+KITS.forEach((k, i) => {
+  const b = document.createElement('button'); b.setAttribute('role', 'radio'); b.setAttribute('aria-label', `${k.name} colours`);
+  b.innerHTML = `<img alt="" src="${kitIcon(k)}">`;
+  b.onclick = () => { save.kit = i; store(); renderHome(); };
+  el.kits.append(b);
+});
+
+// ── Controls ──
+const keys = { go: false, turbo: false, back: false, fwd: false };
+const held = new Map(); // pointerId → button key
+function padKeys() { const s = new Set(held.values()); return s; }
+function syncPad() { const s = padKeys(); for (const b of el.pad.querySelectorAll('button')) b.classList.toggle('on', s.has(b.dataset.k) || keys[b.dataset.k]); }
+el.pad.addEventListener('pointerdown', (e) => {
+  const b = e.target.closest('button[data-k]'); if (!b) return;
+  e.preventDefault(); held.set(e.pointerId, b.dataset.k);
+  try { b.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
+  engineStart(); syncPad();
+});
+const release = (e) => { if (held.delete(e.pointerId)) syncPad(); };
+el.pad.addEventListener('pointerup', release);
+el.pad.addEventListener('pointercancel', release);
+el.pad.addEventListener('lostpointercapture', release);
+el.pad.addEventListener('contextmenu', (e) => e.preventDefault());
+
+const KEYMAP = { Space: 'go', ArrowRight: 'go', KeyD: 'go', ShiftLeft: 'turbo', ShiftRight: 'turbo', KeyX: 'turbo', ArrowUp: 'back', KeyW: 'back', ArrowDown: 'fwd', KeyS: 'fwd' };
+addEventListener('keydown', (e) => {
+  if (!race || el.help.open) return;
+  const k = KEYMAP[e.code];
+  if (k) { e.preventDefault(); keys[k] = true; engineStart(); syncPad(); return; }
+  if (e.code === 'KeyR') restartRace();
+  else if (e.code === 'Escape' || e.code === 'KeyP') togglePause();
+});
+addEventListener('keyup', (e) => { const k = KEYMAP[e.code]; if (k) { keys[k] = false; syncPad(); } });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; held.clear(); syncPad(); });
+
+function currentInput() {
+  const s = padKeys();
+  const turbo = keys.turbo || s.has('turbo');
+  const gas = turbo || keys.go || s.has('go');
+  const lean = (keys.back || s.has('back') ? 1 : 0) - (keys.fwd || s.has('fwd') ? 1 : 0);
+  return { gas, turbo, lean };
+}
+
+// ── A race ──
+const built = new Map(), rivalTimes = new Map();
+const trackOf = (def) => { if (!built.has(def.id)) built.set(def.id, buildTrack(def)); return built.get(def.id); };
+function rivalTime(def, key) {
+  const k = `${def.id}:${key}`;
+  if (!rivalTimes.has(k)) rivalTimes.set(k, botRun(trackOf(def), HABITS[key]).time);
+  return rivalTimes.get(k);
+}
+function loadGhost(id) { try { return JSON.parse(localStorage.getItem(GHOST_KEY(id)) || 'null'); } catch { return null; } }
+
+let race = null, sayTimer = null;
+const GHOST_EVERY = 6; // record the ghost 20 times a second
+
+function say(text, ms = 1100, big = false) {
+  el.say.textContent = text; el.say.classList.toggle('big', big);
+  clearTimeout(sayTimer); if (ms) sayTimer = setTimeout(() => { el.say.textContent = ''; }, ms);
+}
+
+function startRace(def) {
+  const T = trackOf(def);
+  race = {
+    def, T, me: newRider(T), phase: 'count', countAt: performance.now(), lastCount: 4, acc: 0, last: performance.now(),
+    rivals: ['blue', 'red'].map((key) => ({ key, r: newRider(T), bot: newBot(HABITS[key]), kit: RIVAL_KITS[key], time: rivalTime(def, key) })),
+    ghost: loadGhost(def.id), rec: [], seen: new Set(), endAt: 0,
+    assist: save.easy === 'on' || (save.easy === 'auto' && def.region === 1),
+  };
+  const R = REGIONS[def.region - 1];
+  el.where.textContent = `${R.name} · ${def.n}. ${def.name}`;
+  el.targets.textContent = `Gold ${fmt(def.gold)} · Silver ${fmt(def.silver)}${save.best[def.id] ? ` · Best ${fmt(save.best[def.id])}` : ''}`;
+  el.result.hidden = true; el.paused.hidden = true; el.say.textContent = '';
+  V.ready = false;
+  requestAnimationFrame(() => { resizeView(V); followCamera(V, T, race.me, true); draw(); });
+  engineStart();
+  loop();
+}
+function restartRace() { if (race) { engineStop(); startRace(race.def); } }
+
+function togglePause() {
+  if (!race || race.phase === 'done') return;
+  if (race.phase === 'paused') { race.phase = race.before; race.last = performance.now(); if (race.phase === 'count') { race.countAt = performance.now() - (race.countPausedAt - race.countAt); race.lastCount = 4; } el.paused.hidden = true; loop(); }
+  else { race.before = race.phase; race.countPausedAt = performance.now(); race.phase = 'paused'; el.paused.hidden = false; el.say.textContent = ''; engineSet(0, false, false); }
+}
+
+let looping = false;
+function loop() {
+  if (looping) return; looping = true;
+  const frame = (now) => {
+    if (!race || race.phase === 'paused' || race.phase === 'done' || el.race.hidden) { looping = false; return; }
+    update(now); draw();
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+function update(now) {
+  const rc = race;
+  if (el.help.open) { rc.last = now; if (rc.phase === 'count') { rc.countAt = now; rc.lastCount = 4; } return; } // wait while the help is open
+  if (rc.phase === 'count') {
+    const left = 3 - (now - rc.countAt) / 1000;
+    const n = Math.ceil(left);
+    if (n !== rc.lastCount) { rc.lastCount = n; if (n > 0) { say(String(n), 0, true); sound.beep(); } }
+    if (left <= 0) { rc.phase = 'ride'; rc.last = now; rc.acc = 0; say('Go!', 700, true); sound.go(); }
+    return;
+  }
+  rc.acc += Math.min(0.1, (now - rc.last) / 1000); rc.last = now;
+  while (rc.acc >= DT) { rc.acc -= DT; tick(rc); }
+  if (rc.phase === 'end' && now >= rc.endAt) finishRace();
+  engineSet(rc.me.v, rc.me.turbo, rc.phase === 'ride' && (rc.me.over === 0) && currentInput().gas);
+}
+
+function tick(rc) {
+  const { T, me } = rc;
+  const input = rc.phase === 'ride' ? currentInput() : { gas: false, turbo: false, lean: 0 };
+  step(T, me, input, rc.assist);
+  if (me.finished === null && me.tick % GHOST_EVERY === 0) rc.rec.push(Math.round(me.x), Math.round(me.y), Math.round(me.ang * 100), me.crash > 0 ? 1 : 0);
+  for (const v of rc.rivals) if (v.r.x < T.len) step(T, v.r, botInput(T, v.r, v.bot));
+  switch (me.event) {
+    case 'perfect': sound.perfect(); say('Perfect landing!', 800); break;
+    case 'clean': sound.land(); break;
+    case 'rough': sound.land(); say('Rough landing', 800); break;
+    case 'crash': sound.crash(); say('Whoops! Back on in a moment…', 1500); break;
+    case 'overheat': sound.overheat(); say('Engine too hot! Cooling down…', 2000); break;
+    case 'cooled': sound.cool(); break;
+    case 'finish': rc.phase = 'end'; rc.endAt = performance.now() + 1400; sound.flourish(); say('Finish!', 1400, true); break;
+  }
+  if (rc.phase === 'ride') {
+    const k = kindAt(T, me.x);
+    if (k === KIND.shade && !rc.seen.has('shade')) { rc.seen.add('shade'); say('Palm shade: the engine cools here', 1600); }
+    if (k === KIND.pool && !rc.seen.has('pool')) { rc.seen.add('pool'); say('Flood pool: slow, but it cools the engine', 1600); }
+  }
+}
+
+function ghostAt(g, tick) {
+  if (!g) return null;
+  const d = g.d, n = d.length / 4, f = tick / GHOST_EVERY, i = Math.floor(f);
+  if (i >= n - 1) return null;
+  const a = i * 4, b = a + 4, t = f - i;
+  return { x: d[a] + (d[b] - d[a]) * t, y: d[a + 1] + (d[b + 1] - d[a + 1]) * t, ang: (d[a + 2] + (d[b + 2] - d[a + 2]) * t) / 100, crash: d[a + 3], ghost: true, air: true, v: 0 };
+}
+
+function placeOf(rc) {
+  const me = rc.me, mine = me.finished;
+  return 1 + rc.rivals.filter((v) => (v.r.finished !== null ? (mine === null || v.r.finished < mine) : mine === null && v.r.x > me.x)).length;
+}
+
+function draw() {
+  if (!race) return;
+  const rc = race, me = rc.me;
+  if (!V.w) resizeView(V);
+  followCamera(V, rc.T, me, reduced.matches);
+  const kit = KITS[save.kit] || KITS[0];
+  const list = [];
+  const g = ghostAt(rc.ghost, me.tick); if (g) list.push(g);
+  for (const v of rc.rivals) list.push({ ...v.r, kit: v.kit });
+  list.push({ ...me, kit });
+  render(V, rc.T, list, { tick: me.tick });
+  const t = me.finished ?? me.tick * DT;
+  el.time.textContent = fmt(t);
+  el.pos.textContent = `${ordinal(placeOf(rc))} of 3`;
+  const heat = Math.round(me.heat);
+  el.heatFill.style.width = `${heat}%`;
+  el.heatNum.textContent = me.over > 0 ? 'Cooling…' : `Engine ${heat}%`;
+  el.heatNum.parentElement.classList.toggle('hot', heat >= 75 || me.over > 0);
+}
+
+function finishRace() {
+  const rc = race; rc.phase = 'done'; engineStop();
+  const def = rc.def, t = rc.me.finished;
+  const stars = 1 + (t <= def.silver ? 1 : 0) + (t <= def.gold ? 1 : 0);
+  const wasOpen = REGIONS.map((R) => regionOpen(R.n));
+  const prevBest = save.best[def.id];
+  const newBest = !prevBest || t < prevBest;
+  if (newBest) {
+    save.best[def.id] = t;
+    try { localStorage.setItem(GHOST_KEY(def.id), JSON.stringify({ t, d: rc.rec })); } catch { /* storage full: keep the old ghost */ }
+  }
+  save.stars[def.id] = Math.max(starsOf(def.id), stars);
+  store();
+  const place = 1 + rc.rivals.filter((v) => v.time !== null && v.time < t).length;
+  const opened = REGIONS.filter((R, i) => !wasOpen[i] && regionOpen(R.n));
+  el.resStars.innerHTML = `<span aria-hidden="true">${'★'.repeat(stars)}<span class="off">${'★'.repeat(3 - stars)}</span></span>`;
+  el.resStars.setAttribute('aria-label', `${stars} of 3 stars`);
+  el.resTitle.textContent = place === 1 ? `You finished 1st!` : `You finished ${ordinal(place)}`;
+  const parts = [`Time ${fmt(t)}${newBest && prevBest ? ' · a new best!' : ''}.`];
+  if (stars < 2) parts.push(`Beat ${fmt(def.silver)} for silver.`);
+  else if (stars < 3) parts.push(`Beat ${fmt(def.gold)} for gold.`);
+  else parts.push('Gold time!');
+  if (opened.length) parts.push(`${opened.map((R) => R.name).join(' and ')} is now open!`);
+  el.resText.textContent = parts.join(' ');
+  const idx = TRACKS.indexOf(def), nxt = TRACKS[idx + 1];
+  el.next.hidden = !nxt || !regionOpen(nxt.region);
+  el.next.onclick = () => { location.hash = `t=${nxt.id}`; };
+  el.result.hidden = false; el.say.textContent = '';
+  (el.next.hidden ? el.again : el.next).focus();
+}
+
+// ── Screens ──
+function showHome() {
+  race = null; engineStop();
+  el.home.hidden = false; el.race.hidden = true; el.back.hidden = true;
+  renderHome();
+}
+function route() {
+  const m = location.hash.match(/^#t=(t\d-\d)$/);
+  const def = m && TRACKS.find((t) => t.id === m[1]);
+  if (def && regionOpen(def.region)) {
+    el.home.hidden = true; el.race.hidden = false; el.back.hidden = false;
+    engineStop(); startRace(def);
+  } else { if (location.hash) history.replaceState(null, '', location.pathname); showHome(); }
+}
+addEventListener('hashchange', route);
+el.back.onclick = () => { location.hash = ''; };
+el.quit.onclick = el.toHome.onclick = () => { location.hash = ''; };
+el.again.onclick = restartRace;
+el.restart.onclick = restartRace;
+el.resume.onclick = togglePause;
+el.pauseBtn.onclick = togglePause;
+document.addEventListener('visibilitychange', () => { if (document.hidden && race && (race.phase === 'ride' || race.phase === 'count')) togglePause(); });
+new ResizeObserver(() => { if (race) { resizeView(V); draw(); } }).observe(el.stage);
+
+const setMute = () => { el.mute.textContent = save.muted ? '🔇' : '🔊'; el.mute.setAttribute('aria-pressed', String(save.muted)); el.mute.setAttribute('aria-label', save.muted ? 'Sound off' : 'Sound on'); };
+el.mute.onclick = () => { save.muted = !save.muted; store(); setMute(); if (save.muted) engineStop(); else if (race) engineStart(); };
+el.helpBtn.onclick = () => { if (race && (race.phase === 'ride' || race.phase === 'count')) togglePause(); el.help.showModal(); };
+el.help.addEventListener('close', () => { save.seenHelp = true; store(); });
+
+setMute();
+route();
+if (!save.seenHelp) el.help.showModal();
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+// Testing on this computer only: fast-forward a race through the game's own code.
+if (location.hostname === 'localhost') {
+  window.__dune = { get race() { return race; }, ticks(n) { for (let i = 0; i < n && race; i++) tick(race); draw(); }, finish: () => finishRace(), keys };
+}

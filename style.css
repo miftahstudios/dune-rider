@@ -1,0 +1,136 @@
+:root {
+  --bg: #06170f;
+  --surface: #0e2a1d;
+  --line: #1d4433;
+  --line-strong: #2c5a45;
+  --text: #f5f0dd;
+  --muted: #b9c7be;
+  --gold: #c9a227;
+  --gold-bright: #e8c84a;
+  --cream: #f7f2e8;
+  --hot: #e07a6a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg); color: var(--text);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* The game fills its window exactly (also inside the arcade frame). */
+  height: 100vh; height: 100dvh; display: flex; flex-direction: column;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+button { font: inherit; color: inherit; cursor: pointer; }
+[hidden] { display: none !important; }
+
+.top { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--line); flex: none; }
+.top h1 { flex: 1; margin: 0; font-size: 1.25rem; color: var(--gold-bright); }
+.icon-btn { min-width: 44px; min-height: 44px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line-strong); font-size: 1.15rem; }
+.icon-btn.small { min-width: 40px; min-height: 40px; font-size: 0.85rem; }
+.icon-btn:hover { border-color: var(--gold); }
+
+main { flex: 1; min-height: 0; overflow-y: auto; width: 100%; max-width: 760px; margin: 0 auto; padding: 0.75rem; }
+main:has(#race:not([hidden])) { max-width: 1200px; padding: 0.5rem; overflow: hidden; }
+.intro { color: var(--muted); margin: 0.25rem 0 0.75rem; }
+
+/* Options */
+.opts { display: grid; gap: 0.6rem; margin-bottom: 1rem; }
+.opt { background: var(--surface); border: 1px solid var(--line-strong); border-radius: 14px; padding: 0.7rem 0.9rem; }
+.opt-label { margin: 0 0 0.45rem; }
+.opt-label small { color: var(--muted); display: block; }
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem; }
+.seg button { min-height: 44px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line-strong); font-size: 0.92rem; }
+.seg button[aria-checked="true"] { background: var(--gold); color: #1a1405; border-color: var(--gold); font-weight: 700; }
+.kits { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.4rem; }
+.kits button { border-radius: 10px; background: var(--bg); border: 2px solid var(--line-strong); padding: 0.15rem; min-height: 44px; }
+.kits button[aria-checked="true"] { border-color: var(--gold-bright); background: #143524; }
+.kits img { width: 100%; display: block; }
+
+/* Regions and tracks */
+.region { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 1rem; margin-bottom: 1rem; }
+.region h2 { margin: 0; font-size: 1.1rem; color: var(--gold-bright); }
+.region .sub { margin: 0.1rem 0 0.7rem; color: var(--muted); font-size: 0.9rem; }
+.tracks { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.5rem; }
+.tr { min-height: 74px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line-strong); display: grid; place-items: center; line-height: 1.15; padding: 0.35rem 0.2rem; }
+.tr:not(:disabled):hover { border-color: var(--gold); }
+.tr:disabled { opacity: 0.4; cursor: not-allowed; }
+.tr b { font-size: 1.05rem; }
+.tr .st { color: var(--gold-bright); font-size: 0.8rem; letter-spacing: 0.05em; min-height: 1em; }
+.tr .bt { color: var(--muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; min-height: 1em; }
+
+/* Race: fills the window; the track takes the space that is left */
+#race { height: 100%; display: flex; flex-direction: column; gap: 0.4rem; }
+.race-bar { display: flex; align-items: center; gap: 0.5rem; flex: none; }
+#where { flex: 1; margin: 0; color: var(--muted); font-size: 0.95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stage { flex: 1 1 auto; min-height: 0; position: relative; border-radius: 14px; overflow: hidden; border: 1px solid var(--line-strong); background: #f3dcae; }
+#cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.hud { position: absolute; left: 0; right: 0; top: 0; display: flex; justify-content: space-between; align-items: flex-start; padding: 0.4rem 0.6rem; pointer-events: none; }
+.hud p { margin: 0; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55); }
+.time { font-size: 1.6rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; color: #fff; }
+.targets { font-size: 0.8rem; color: #fff; }
+.pos { font-size: 1.15rem; font-weight: 800; color: #fff; background: rgba(6, 23, 15, 0.55); border-radius: 10px; padding: 0.1rem 0.55rem; }
+.say { position: absolute; left: 0; right: 0; top: 34%; margin: 0; text-align: center; font-weight: 800; font-size: 1.3rem; color: #fff; text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7); pointer-events: none; transition: opacity 0.25s; }
+.say.big { font-size: 3.4rem; top: 22%; color: var(--gold-bright); }
+.say:empty { opacity: 0; }
+
+.card { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, 92%); max-height: 94%; overflow: auto; text-align: center; padding: 0.9rem 1rem; border-radius: 16px; background: rgba(14, 42, 29, 0.96); border: 1px solid var(--gold); }
+.card h2 { margin: 0.1rem 0; color: var(--gold-bright); font-size: 1.2rem; }
+.card p { color: var(--muted); margin: 0.2rem 0 0.7rem; }
+.card .stars { font-size: 2rem; letter-spacing: 0.15em; margin: 0; line-height: 1.1; color: var(--gold-bright); }
+.card .stars .off { color: var(--line-strong); }
+.btns { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; }
+.btn { min-height: 44px; padding: 0.4rem 1rem; border-radius: 12px; background: var(--surface); border: 1px solid var(--line-strong); font-weight: 600; }
+.btn.primary { background: var(--gold); color: #1a1405; border-color: var(--gold); }
+.btn:hover { border-color: var(--gold-bright); }
+
+/* The riding buttons: lean on the left thumb, Turbo and Go on the right */
+.pad {
+  flex: none; display: grid; gap: 0.45rem;
+  grid-template-columns: 1fr 1fr 1.1fr 1.5fr; grid-template-rows: auto 64px;
+  grid-template-areas: ". . heat heat" "back fwd turbo go";
+  user-select: none; -webkit-user-select: none; touch-action: none;
+}
+.pad button { border-radius: 14px; background: var(--surface); border: 1px solid var(--line-strong); font-size: 1.5rem; font-weight: 800; line-height: 1; display: grid; place-items: center; align-content: center; touch-action: none; -webkit-touch-callout: none; }
+.pad button small { font-size: 0.7rem; font-weight: 600; color: var(--muted); margin-top: 0.15rem; }
+.pad [data-k="back"] { grid-area: back; }
+.pad [data-k="fwd"] { grid-area: fwd; }
+.pad .turbo { grid-area: turbo; font-size: 1.05rem; border-color: #b8682a; }
+.pad .go { grid-area: go; font-size: 1.25rem; background: var(--gold); color: #1a1405; border-color: var(--gold); }
+.pad button.on { filter: brightness(1.35); transform: scale(0.97); }
+.pad .go.on { filter: brightness(1.15); }
+.heat { grid-area: heat; display: flex; align-items: center; gap: 0.5rem; font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.heat-bar { flex: 1; height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }
+.heat-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #6fbf73, #e8c84a 60%, #e07a6a); }
+.heat.hot { color: var(--hot); font-weight: 700; }
+.heat.hot .heat-bar { outline: 2px solid var(--hot); }
+
+dialog { max-width: min(540px, 94vw); border-radius: 16px; border: 1px solid var(--gold); background: var(--surface); color: var(--text); padding: 1.1rem; }
+dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+dialog h2 { margin-top: 0; color: var(--gold-bright); font-size: 1.15rem; }
+dialog ul { padding-left: 1.2em; display: grid; gap: 0.35rem; }
+
+/* Small or short windows */
+@media (max-width: 420px) {
+  .tracks { gap: 0.35rem; }
+  .tr .bt { font-size: 0.68rem; }
+  .kits { grid-template-columns: repeat(3, 1fr); }
+}
+@media (max-height: 560px) {
+  .top { padding: 0.3rem 0.6rem; }
+  .pad { grid-template-rows: auto 52px; gap: 0.3rem; }
+  .time { font-size: 1.3rem; }
+  .say.big { font-size: 2.6rem; }
+}
+/* Wide but short (a phone turned sideways): lean buttons left of the track, Turbo and Go on the right */
+@media (min-aspect-ratio: 16/10) and (max-height: 520px) {
+  #race {
+    display: grid; grid-template-columns: 92px 1fr 140px; grid-template-rows: auto auto 1fr 1fr; gap: 0.4rem;
+    grid-template-areas: "bar bar bar" "back stage heat" "back stage turbo" "fwd stage go";
+  }
+  .race-bar { grid-area: bar; }
+  .stage { grid-area: stage; }
+  .pad { display: contents; }
+  .heat { flex-direction: column-reverse; align-items: stretch; gap: 0.2rem; }
+  .heat-bar { flex: none; }
+}
+@media (prefers-reduced-motion: reduce) { .pad button.on { transform: none; } }
