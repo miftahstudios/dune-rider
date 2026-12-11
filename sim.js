@@ -18,6 +18,10 @@ const HEAT_UP = 34, HEAT_DOWN = 12, HEAT_COOL_ZONE = 70; // engine heat per seco
 export const OVERHEAT_TIME = 2.2;   // engine stops this long when it overheats
 export const CRASH_TIME = 1.6;      // time to hop back on after a bad landing
 export const START_X = 60;
+export const BIKE = 1.45;           // the bike and rider are drawn this many times their old size (also used for the helmet check)
+const HEAD_X = 10 * BIKE, HEAD_UP = 50 * BIKE; // where the helmet sits, measured from the wheels' contact point
+const G_LOOP = 360;                 // gravity felt while riding round a loop (gentler, so Go alone gets round)
+const LAUNCH = 420;                 // extra push from a standstill: snappy off the line
 
 export const KIND = { sand: 0, rock: 1, pool: 2, shade: 3 };
 
@@ -31,8 +35,9 @@ export const KIND = { sand: 0, rock: 1, pool: 2, shade: 3 };
 //   ['pool', len]                   a flood pool: slows you, cools the engine
 //   ['shade', len]                  palm shade: cools the engine
 //   ['kicker', up, h, down, depth]  a big jump: a steep ramp up h, then a long slope down to depth below the start
+//   ['loop', R]                     a loop-the-loop of radius R standing on a short flat (2.6 R long); the bike enters at its middle
 export function buildTrack(def) {
-  const ys = [0], kinds = [KIND.sand], zones = [];
+  const ys = [0], kinds = [KIND.sand], zones = [], loops = [];
   let y = 0;
   const push = (yy, k = KIND.sand) => { ys.push(yy); kinds.push(k); };
   const xNow = () => (ys.length - 1) * STEP;
@@ -69,6 +74,10 @@ export function buildTrack(def) {
       let yy = y + h;
       for (let i = 1; i <= nd; i++) { yy -= total * slopeShape((i - 0.5) / nd) / area; push(yy); }
       y -= depth;
+    } else if (type === 'loop') {
+      const R = f[1], n = Math.round(2.6 * R / STEP), mid = xNow() + Math.round(n / 2) * STEP;
+      for (let i = 1; i <= n; i++) push(y);
+      loops.push({ x: mid, y, R });
     } else if (type === 'bumps') {
       const [, count, len, h] = f;
       const n = Math.round(len / STEP);
@@ -77,7 +86,7 @@ export function buildTrack(def) {
   }
   const h = Float64Array.from(ys);
   const len = (h.length - 1) * STEP;
-  return { ...def, h, kinds: Uint8Array.from(kinds), zones, len, finish: len - 500 };
+  return { ...def, h, kinds: Uint8Array.from(kinds), zones, loops, len, finish: len - 500 };
 }
 
 export function groundY(T, x) {
@@ -103,7 +112,7 @@ export function newRider(T) {
   return {
     x, y: groundY(T, x), v: 0, vx: 0, vy: 0, ang: slopeAt(T, x), air: false,
     heat: 0, over: 0, crash: 0, boost: 0, tick: 0, finished: null, turbo: false, event: null,
-    spin: 0, airT: 0, lastAir: 0, flip: null, wheel: 0, ws: 0, braking: false,
+    spin: 0, airT: 0, lastAir: 0, flip: null, wheel: 0, ws: 0, braking: false, loop: null, loops: 0, lean: 0,
   };
 }
 
@@ -125,7 +134,7 @@ export function step(T, r, input, assist = false) {
   const zoneKind = kindAt(T, r.x);
   if (r.crash > 0) {
     r.crash -= DT;
-    if (r.crash <= 0) { r.crash = 0; r.air = false; r.y = groundY(T, r.x); r.v = 0; r.ang = slopeAt(T, r.x); r.event = 'back-on'; }
+    if (r.crash <= 0) { r.crash = 0; r.head = false; r.air = false; r.y = groundY(T, r.x); r.v = 0; r.ang = slopeAt(T, r.x); r.event = 'back-on'; }
     coolDown(r, zoneKind, false);
     return r;
   }
@@ -135,6 +144,7 @@ export function step(T, r, input, assist = false) {
   const turbo = engine && input.turbo && gas;
   const brake = !!input.brake && !gas;
   r.turbo = turbo; r.braking = brake;
+  r.lean += ((input.lean || 0) - r.lean) * Math.min(1, 12 * DT); // how far the rider's body leans (drawing only)
 
   // Engine heat
   if (turbo) r.heat += HEAT_UP * DT; else coolDown(r, zoneKind, true);
@@ -143,7 +153,9 @@ export function step(T, r, input, assist = false) {
   if (r.heat < 0) r.heat = 0;
   if (r.boost > 0) r.boost -= DT;
 
-  if (!r.air) {
+  if (r.loop) {
+    rideLoop(T, r, gas, turbo);
+  } else if (!r.air) {
     const s = slopeAt(T, r.x);
     let target = turbo ? V_TURBO : gas ? V_GAS : 0;
     if (r.boost > 0 && gas) target += BOOST;
@@ -159,7 +171,7 @@ export function step(T, r, input, assist = false) {
       if (!gas && r.v > 0) r.v = 0;
     } else {
       let acc;
-      if (gas && r.v < target) acc = 1.3 * (target - r.v) + 40;
+      if (gas && r.v < target) acc = 1.3 * (target - r.v) + 40 + (r.v < 300 ? LAUNCH * (1 - r.v / 300) : 0);
       else if (r.v > target && gas) acc = -2.2 * (r.v - target);
       else acc = -(50 + 0.45 * r.v) - (zoneKind === KIND.pool ? 400 : 0);
       acc += pull;
@@ -167,6 +179,13 @@ export function step(T, r, input, assist = false) {
     }
     r.ws = r.v / 9;
     const nx = Math.max(START_X - 50, r.x + r.v * Math.cos(s) * DT);
+    const L = r.v > 0 && T.loops.find((l) => r.x < l.x && nx >= l.x);
+    if (L) {
+      // Into a loop: from here the bike rides round the circle until it comes back to the bottom.
+      r.loop = { L, th: 0 }; r.x = L.x; r.y = L.y; r.ang = 0; r.event = 'loop-in';
+      r.wheel += r.ws * DT;
+      return r;
+    }
     const s2 = slopeAt(T, nx);
     const vyNow = r.v * Math.sin(s), vyNext = r.v * Math.sin(s2);
     if ((vyNext - vyNow) / DT < -G && r.v > 60) {
@@ -179,7 +198,15 @@ export function step(T, r, input, assist = false) {
     }
   } else {
     r.vy -= G * DT; r.vx *= 1 - 0.02 * DT;
+    const px = r.x;
     r.x += r.vx * DT; r.y += r.vy * DT;
+    // A low hop into a loop's entrance still catches the loop (never sail through it)
+    const LA = T.loops.find((l) => px < l.x && r.x >= l.x && r.y - l.y < 40);
+    if (LA) {
+      r.air = false; r.v = Math.max(0, r.vx); r.spin = 0; r.lastAir = r.airT;
+      r.loop = { L: LA, th: 0 }; r.x = LA.x; r.y = LA.y; r.ang = 0; r.event = 'loop-in';
+      return r;
+    }
     r.airT += DT;
     // the back wheel: brake stops it spinning, the throttle spins it up
     if (input.brake) r.ws *= 1 - 6 * DT; else if (gas) r.ws += (70 - r.ws) * 2 * DT;
@@ -192,7 +219,11 @@ export function step(T, r, input, assist = false) {
     r.ang += lean * LEAN * DT;
     r.spin += r.ang - angBefore;
     const gy = groundY(T, r.x);
-    if (r.y <= gy) {
+    // Helmet first: if the rider's head touches the ground (upside down, or on its back), that's a crash.
+    const ca = Math.cos(r.ang), sa = Math.sin(r.ang);
+    const hx = r.x + HEAD_X * ca - HEAD_UP * sa, hy = r.y + HEAD_X * sa + HEAD_UP * ca;
+    if (r.airT > 0.12 && hy <= groundY(T, hx)) { headCrash(T, r); }
+    else if (r.y <= gy) {
       // Just after take-off, still rising over the last bit of the lip: ride over it, don't count a landing.
       if (r.vy > 0 && r.airT < 0.06) r.y = gy;
       else land(T, r, gy);
@@ -200,13 +231,46 @@ export function step(T, r, input, assist = false) {
   }
 
   r.wheel += r.ws * DT;
-  if (r.finished === null && r.x >= T.finish) {
+  if (r.finished === null && !r.loop && r.x >= T.finish) {
     // the exact moment the front of the bike crossed the line
     const back = (r.x - T.finish) / Math.max(1, r.air ? r.vx : r.v * Math.cos(r.ang));
     r.finished = Math.max(0, r.tick * DT - back);
     r.event = 'finish';
   }
   return r;
+}
+
+function headCrash(T, r) {
+  r.air = false; r.y = groundY(T, r.x); r.v = 0; r.spin = 0; r.lastAir = r.airT;
+  r.crash = CRASH_TIME; r.event = 'crash'; r.crashAng = r.ang; r.head = true;
+}
+
+// Riding round a loop. th goes 0 → 2π, starting at the bottom and climbing the far side first.
+// The bike keeps going only while it is fast enough to stay pressed against the loop; too slow near
+// the top and it falls off: a crash just past the loop, so nobody is ever stuck.
+function rideLoop(T, r, gas, turbo) {
+  const { L } = r.loop, R = L.R;
+  let th = r.loop.th;
+  const target = turbo ? V_TURBO : gas ? V_GAS : 0;
+  let acc = -G_LOOP * Math.sin(th);
+  if (gas && r.v < target) acc += 0.9 * (target - r.v) + 40;
+  else if (!gas) acc -= 40;
+  r.v += acc * DT;
+  const grip = r.v * r.v / R + G_LOOP * Math.cos(th); // >0 while the wheels stay pressed on
+  if (r.v <= 20 || (th > Math.PI / 2 && th < 3 * Math.PI / 2 && grip < 0)) {
+    r.loop = null; r.x = L.x + 1.4 * R; r.y = groundY(T, r.x); r.v = 0; r.ang = slopeAt(T, r.x);
+    r.crash = CRASH_TIME; r.event = 'crash'; r.crashAng = r.ang; r.head = true;
+    return;
+  }
+  th += r.v * DT / R;
+  r.ws = r.v / 9;
+  if (th >= 2 * Math.PI) {
+    r.loop = null; r.x = L.x + 0.5; r.y = groundY(T, r.x); r.ang = slopeAt(T, r.x);
+    r.loops++; r.event = 'loop';
+    return;
+  }
+  r.loop.th = th;
+  r.x = L.x + R * Math.sin(th); r.y = L.y + R - R * Math.cos(th); r.ang = th;
 }
 
 function coolDown(r, zoneKind, engineOn) {
@@ -259,19 +323,24 @@ export function botInput(T, r, bot) {
     }
   } else bot.airTicks = 0;
   // A rival keeps to a steady pace: off the throttle while faster than its cruising speed.
-  const cruising = !r.air && r.v > H.cap;
+  const cruising = !r.air && !r.loop && r.v > H.cap && !loopAhead(T, r);
   return { gas: !cruising, turbo: !cruising && bot.latch && r.over === 0, lean };
 }
+
+// A rival doesn't ease off just before a loop: it needs the speed to get round.
+function loopAhead(T, r) { return T.loops.some((l) => l.x > r.x && l.x - r.x < 900); }
 
 // Ride a whole track with a computer rider. Returns the finish time and what happened.
 export function botRun(T, habits, maxSeconds = 300) {
   const r = newRider(T), b = newBot(habits);
-  let crashes = 0, overheats = 0;
+  let crashes = 0, overheats = 0, loops = 0, loopFalls = 0;
   const ticks = Math.round(maxSeconds / DT);
   for (let i = 0; i < ticks && r.finished === null; i++) {
     step(T, r, botInput(T, r, b));
     if (r.event === 'crash') crashes++;
     if (r.event === 'overheat') overheats++;
+    if (r.event === 'loop') loops++;
+    if (r.event === 'crash' && r.head && r.crash === CRASH_TIME && r.x > 0) loopFalls += T.loops.some((l) => Math.abs(r.x - l.x - 1.4 * l.R) < 1) ? 1 : 0;
   }
-  return { time: r.finished, crashes, overheats };
+  return { time: r.finished, crashes, overheats, loops, loopFalls };
 }

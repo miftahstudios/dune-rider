@@ -5,17 +5,17 @@ import { makeView, resizeView, followCamera, render, KITS, RIVAL_KITS, kitIcon }
 
 // ── Saving (on this device only) ──
 const KEY = 'dune-rider-v1';
-const GHOST_KEY = (id) => `dune-rider-ghost2-${id}`;
-const TRACKS_VERSION = 2; // version 2 added the big jumps, the brake and flips
+const GHOST_KEY = (id) => `dune-rider-ghost3-${id}`;
+const TRACKS_VERSION = 3; // version 2 added big jumps, the brake and flips; version 3 the stunt tracks and loops
 let save = { best: {}, stars: {}, flips: {}, muted: false, easy: 'auto', kit: 0, seenHelp: false, seenIntro: false, v: TRACKS_VERSION };
 try { save = { ...save, v: 1, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* start fresh */ }
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* storage full or blocked */ } };
 if (save.v !== TRACKS_VERSION) {
-  // The tracks changed shape in version 2. Stars and opened regions are kept. Best times and ghosts
-  // from the old tracks can't be compared with the new ones, so they are put aside (kept, not shown).
-  if (Object.keys(save.best || {}).length) save.bestV1 = save.best;
-  save.best = {}; save.flips ||= {}; save.v = TRACKS_VERSION;
-  try { Object.keys(localStorage).filter((k) => k.startsWith('dune-rider-ghost-')).forEach((k) => localStorage.removeItem(k)); } catch { /* blocked */ }
+  // The tracks changed shape (in version 2, and again in 3). Stars and opened regions are kept. Best times
+  // and ghosts from older tracks can't be compared with the new ones, so they are put aside (kept, not shown).
+  if (Object.keys(save.best || {}).length) save[`bestV${save.v || 1}`] = save.best;
+  save.best = {}; save.flips = {}; save.v = TRACKS_VERSION;
+  try { Object.keys(localStorage).filter((k) => /^dune-rider-ghost2?-/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch { /* blocked */ }
   store();
 }
 
@@ -23,9 +23,12 @@ const OPEN_AT = 4; // tracks with a star needed in a region to open the next
 const inRegion = (r) => TRACKS.filter((t) => t.region === r);
 const starsOf = (id) => save.stars[id] || 0;
 const regionOpen = (r) => r === 1 || inRegion(r - 1).filter((t) => starsOf(t.id) > 0).length >= OPEN_AT;
+// The next star to chase: finishing gives the first, beating silver the second, beating gold the third.
+const nextStar = (t, s) => (s === 0 ? { name: 'Finish', time: null } : s === 1 ? { name: 'Silver', time: t.silver } : s === 2 ? { name: 'Gold', time: t.gold } : null);
 const fmt = (t) => { const m = Math.floor(t / 60), s = t - m * 60; return m ? `${m}:${s.toFixed(1).padStart(4, '0')}` : s.toFixed(1); };
 const ordinal = (n) => ['1st', '2nd', '3rd'][n - 1] || `${n}th`;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const touchOnly = matchMedia('(hover: none) and (pointer: coarse)');
 
 // ── Sound: synthesised effects and an engine hum. No music. ──
 let audio, noiseBuf, engine = null;
@@ -57,6 +60,7 @@ const sound = {
   crash: () => { hiss(0.12, 500); tone(70, 0, 0.3, 0.25, 'sine', 0.5); },
   overheat: () => { hiss(0.08, 2500, 'highpass'); tone(300, 0, 0.4, 0.08, 'square', 0.5); },
   cool: () => hiss(0.05, 3000, 'highpass'),
+  loopDone: () => [523, 659, 784].forEach((f, i) => tone(f, i * 0.07, 0.14, 0.09, 'triangle', 1.1)),
   flip: () => { tone(660, 0, 0.12, 0.1, 'triangle', 1.3); tone(990, 0.1, 0.18, 0.1, 'triangle', 1.2); },
   flourish: () => [[0, 150, 0.5], [0.16, 150, 0.4], [0.32, 210, 0.45], [0.56, 120, 0.6]].forEach(([s, f, v]) => tone(f, s, 0.35, v, 'sine', 0.4)),
 };
@@ -86,10 +90,10 @@ const $ = (id) => document.getElementById(id);
 const el = {
   home: $('home'), race: $('race'), regions: $('regions'), back: $('back'), mute: $('mute'), helpBtn: $('help-btn'), help: $('help'),
   easy: $('easy'), kits: $('kits'), where: $('where'), pauseBtn: $('pause-btn'), stage: $('stage'), cv: $('cv'),
-  time: $('time'), targets: $('targets'), pos: $('pos'), say: $('say'), paused: $('paused'), resume: $('resume'), restart: $('restart'), quit: $('quit'),
+  time: $('time'), restartBtn: $('restart-btn'), say: $('say'), paused: $('paused'), resume: $('resume'), restart: $('restart'), quit: $('quit'),
   result: $('result'), resStars: $('res-stars'), resTitle: $('res-title'), resText: $('res-text'), next: $('next'), again: $('again'), toHome: $('to-home'),
   pad: $('pad'), heatFill: $('heat-fill'), heatNum: $('heat-num'), intro: $('intro'), resFlips: $('res-flips'),
-  tipsAgain: $('tips-again'), tipsNote: $('tips-note'),
+  tipsAgain: $('tips-again'), introTargets: $('intro-targets'), tipsNote: $('tips-note'),
 };
 const V = makeView(el.cv);
 
@@ -104,10 +108,10 @@ function renderHome() {
     const grid = document.createElement('div'); grid.className = 'tracks';
     for (const t of list) {
       const b = document.createElement('button'); b.className = 'tr'; b.disabled = !open;
-      const s = starsOf(t.id), best = save.best[t.id];
-      b.innerHTML = `<b>${t.n}</b><span class="st">${'★'.repeat(s)}</span><span class="bt">${best ? fmt(best) : ''}</span>`;
+      const s = starsOf(t.id), best = save.best[t.id], next = nextStar(t, s);
+      b.innerHTML = `<b>${t.n}</b><span class="st" aria-hidden="true">${'★'.repeat(s)}<i>${'★'.repeat(3 - s)}</i></span><span class="bt">${next ? (next.time ? `${next.name} ${fmt(next.time)}` : 'Ride it!') : best ? `Best ${fmt(best)}` : ''}</span>`;
       b.title = t.name;
-      b.setAttribute('aria-label', `${t.name}${open ? `, ${s} of 3 stars${best ? `, best ${fmt(best)} seconds` : ''}` : ', locked'}`);
+      b.setAttribute('aria-label', `${t.name}${open ? `, ${s} of 3 stars${next?.time ? `, next star: ${next.name} in ${fmt(next.time)} seconds` : ''}${best ? `, best ${fmt(best)} seconds` : ''}` : ', locked'}`);
       b.onclick = () => { location.hash = `t=${t.id}`; };
       grid.append(b);
     }
@@ -184,7 +188,7 @@ function say(text, ms = 1100, big = false) {
 function startRace(def) {
   const T = trackOf(def);
   race = {
-    def, T, me: newRider(T), phase: save.seenIntro ? 'count' : 'intro', countAt: performance.now(), lastCount: 4, acc: 0, last: performance.now(),
+    def, T, me: newRider(T), phase: save.seenIntro ? 'ready' : 'intro', acc: 0, last: performance.now(),
     flips: { back: 0, front: 0 },
     rivals: ['blue', 'red'].map((key) => ({ key, r: newRider(T), bot: newBot(HABITS[key]), kit: RIVAL_KITS[key], time: rivalTime(def, key) })),
     ghost: loadGhost(def.id), rec: [], seen: new Set(), endAt: 0,
@@ -192,9 +196,11 @@ function startRace(def) {
   };
   const R = REGIONS[def.region - 1];
   el.where.textContent = `${R.name} · ${def.n}. ${def.name}`;
-  el.targets.textContent = `Gold ${fmt(def.gold)} · Silver ${fmt(def.silver)}${save.best[def.id] ? ` · Best ${fmt(save.best[def.id])}` : ''}`;
+  el.introTargets.textContent = `Silver ${fmt(def.silver)} · Gold ${fmt(def.gold)}`;
   el.result.hidden = true; el.paused.hidden = true; el.say.textContent = '';
   el.intro.hidden = race.phase !== 'intro';
+  if (race.phase === 'ready') say(`Hold Go to ride · Silver ${fmt(def.silver)} · Gold ${fmt(def.gold)}`, 0);
+  V.shake = 0;
   V.ready = false;
   requestAnimationFrame(() => { resizeView(V); followCamera(V, T, race.me, true); draw(); });
   engineStart();
@@ -203,16 +209,17 @@ function startRace(def) {
 // The first race starts the moment Go is pressed, and the tips go away.
 function goPressed() {
   const rc = race;
-  if (!rc || rc.phase !== 'intro' || el.help.open) return;
+  if (!rc || (rc.phase !== 'intro' && rc.phase !== 'ready') || el.help.open) return;
   el.intro.hidden = true; save.seenIntro = true; store();
   rc.phase = 'ride'; rc.last = performance.now(); rc.acc = 0; say('Go!', 700, true); sound.go();
 }
+// Restart is instant: straight back to the start line, the clock waiting for Go.
 function restartRace() { if (race) { engineStop(); startRace(race.def); } }
 
 function togglePause() {
   if (!race || race.phase === 'done') return;
-  if (race.phase === 'paused') { race.phase = race.before; race.last = performance.now(); if (race.phase === 'count') { race.countAt = performance.now() - (race.countPausedAt - race.countAt); race.lastCount = 4; } el.paused.hidden = true; el.intro.hidden = race.phase !== 'intro'; loop(); }
-  else { race.before = race.phase; race.countPausedAt = performance.now(); race.phase = 'paused'; el.paused.hidden = false; el.intro.hidden = true; el.say.textContent = ''; engineSet(0, false, false); }
+  if (race.phase === 'paused') { race.phase = race.before; race.last = performance.now(); el.paused.hidden = true; el.intro.hidden = race.phase !== 'intro'; loop(); }
+  else { race.before = race.phase; race.phase = 'paused'; el.paused.hidden = false; el.intro.hidden = true; el.say.textContent = ''; engineSet(0, false, false); }
 }
 
 let looping = false;
@@ -228,15 +235,9 @@ function loop() {
 
 function update(now) {
   const rc = race;
-  if (el.help.open) { rc.last = now; if (rc.phase === 'count') { rc.countAt = now; rc.lastCount = 4; } return; } // wait while the help is open
-  if (rc.phase === 'intro') return; // the first race waits on the start line until Go is pressed
-  if (rc.phase === 'count') {
-    const left = 3 - (now - rc.countAt) / 1000;
-    const n = Math.ceil(left);
-    if (n !== rc.lastCount) { rc.lastCount = n; if (n > 0) { say(String(n), 0, true); sound.beep(); } }
-    if (left <= 0) { rc.phase = 'ride'; rc.last = now; rc.acc = 0; say('Go!', 700, true); sound.go(); }
-    return;
-  }
+  if (V.shake > 0) V.shake = Math.max(0, V.shake - 1 / 60);
+  if (el.help.open) { rc.last = now; return; } // wait while the help is open
+  if (rc.phase === 'intro' || rc.phase === 'ready') return; // waits on the start line until Go is pressed
   rc.acc += Math.min(0.1, (now - rc.last) / 1000); rc.last = now;
   while (rc.acc >= DT) { rc.acc -= DT; tick(rc); }
   if (rc.phase === 'end' && now >= rc.endAt) finishRace();
@@ -260,7 +261,8 @@ function tick(rc) {
     case 'perfect': sound.perfect(); if (big && !flip) say('Perfect landing!', 800); break;
     case 'clean': sound.land(); break;
     case 'rough': sound.land(); if (!flip) say('Rough landing', 800); break;
-    case 'crash': sound.crash(); say('Whoops! Back on in a moment…', 1500); break;
+    case 'crash': sound.crash(); say(`${me.head ? 'Helmet bump!' : 'Whoops!'} Back on in a moment · ${touchOnly.matches ? 'tap ↻' : 'press R'} to restart`, 1800); if (!reduced.matches) V.shake = 0.35; break;
+    case 'loop': sound.loopDone(); say('LOOP!', 900); break;
     case 'overheat': sound.overheat(); say('Engine too hot! Cooling down…', 2000); break;
     case 'cooled': sound.cool(); break;
     case 'finish': rc.phase = 'end'; rc.endAt = performance.now() + 1400; sound.flourish(); say('Finish!', 1400, true); break;
@@ -280,10 +282,6 @@ function ghostAt(g, tick) {
   return { x: d[a] + (d[b] - d[a]) * t, y: d[a + 1] + (d[b + 1] - d[a + 1]) * t, ang: (d[a + 2] + (d[b + 2] - d[a + 2]) * t) / 100, crash: d[a + 3], ghost: true, air: true, v: 0 };
 }
 
-function placeOf(rc) {
-  const me = rc.me, mine = me.finished;
-  return 1 + rc.rivals.filter((v) => (v.r.finished !== null ? (mine === null || v.r.finished < mine) : mine === null && v.r.x > me.x)).length;
-}
 
 function draw() {
   if (!race) return;
@@ -298,7 +296,6 @@ function draw() {
   render(V, rc.T, list, { tick: me.tick });
   const t = me.finished ?? me.tick * DT;
   el.time.textContent = fmt(t);
-  el.pos.textContent = `${ordinal(placeOf(rc))} of 3`;
   const heat = Math.round(me.heat);
   el.heatFill.style.width = `${heat}%`;
   el.heatNum.textContent = me.over > 0 ? 'Cooling…' : `Engine ${heat}%`;
@@ -328,9 +325,11 @@ function finishRace() {
   el.resStars.setAttribute('aria-label', `${stars} of 3 stars`);
   el.resTitle.textContent = place === 1 ? `You finished 1st!` : `You finished ${ordinal(place)}`;
   const parts = [`Time ${fmt(t)}.${newBest && prevBest ? ' A new best!' : ''}`];
-  if (stars < 2) parts.push(`Beat ${fmt(def.silver)} for silver.`);
-  else if (stars < 3) parts.push(`Beat ${fmt(def.gold)} for gold.`);
-  else parts.push('Gold time!');
+  const had = Math.min(starsOf(def.id), 3); // (already includes this run)
+  const won = ['Finish star', 'Silver star', 'Gold star'].slice(0, stars);
+  parts.push(`Stars this run: ${won.join(', ')}.`);
+  const next = nextStar(def, had);
+  parts.push(next ? `Next: ${next.name} — beat ${fmt(next.time)}.` : 'All three stars on this track!');
   if (opened.length) parts.push(`${opened.map((R) => R.name).join(' and ')} is now open!`);
   el.resText.textContent = parts.join(' ');
   const idx = TRACKS.indexOf(def), nxt = TRACKS[idx + 1];
@@ -361,17 +360,18 @@ el.again.onclick = restartRace;
 el.restart.onclick = restartRace;
 el.resume.onclick = togglePause;
 el.pauseBtn.onclick = togglePause;
-document.addEventListener('visibilitychange', () => { if (document.hidden && race && (race.phase === 'ride' || race.phase === 'count')) togglePause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && race && race.phase === 'ride') togglePause(); });
+el.restartBtn.onclick = restartRace;
 el.tipsAgain.onclick = () => {
   save.seenIntro = false; store();
-  if (race && (race.phase === 'count' || race.phase === 'intro' || (race.phase === 'paused' && (race.before === 'count' || race.before === 'intro')))) { el.help.close(); restartRace(); }
+  if (race && (race.phase === 'ready' || race.phase === 'intro' || (race.phase === 'paused' && (race.before === 'ready' || race.before === 'intro')))) { el.help.close(); restartRace(); }
   else el.tipsNote.textContent = 'The tips will show on the start line of your next race.';
 };
 new ResizeObserver(() => { if (race) { resizeView(V); draw(); } }).observe(el.stage);
 
 const setMute = () => { el.mute.textContent = save.muted ? '🔇' : '🔊'; el.mute.setAttribute('aria-pressed', String(save.muted)); el.mute.setAttribute('aria-label', save.muted ? 'Sound off' : 'Sound on'); };
 el.mute.onclick = () => { save.muted = !save.muted; store(); setMute(); if (save.muted) engineStop(); else if (race) engineStart(); };
-el.helpBtn.onclick = () => { if (race && (race.phase === 'ride' || race.phase === 'count')) togglePause(); el.help.showModal(); };
+el.helpBtn.onclick = () => { if (race && race.phase === 'ride') togglePause(); el.help.showModal(); };
 el.help.addEventListener('close', () => { save.seenHelp = true; store(); el.tipsNote.textContent = ''; });
 
 setMute();
@@ -381,5 +381,5 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 
 // Testing on this computer only: fast-forward a race through the game's own code.
 if (location.hostname === 'localhost') {
-  window.__dune = { get race() { return race; }, ticks(n) { for (let i = 0; i < n && race; i++) tick(race); draw(); }, finish: () => finishRace(), keys };
+  window.__dune = { get race() { return race; }, ticks(n) { for (let i = 0; i < n && race; i++) tick(race); draw(); }, ticksNoDraw(n) { for (let i = 0; i < n && race; i++) tick(race); }, finish: () => finishRace(), keys };
 }

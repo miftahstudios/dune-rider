@@ -50,29 +50,35 @@ kbd { font: 700 0.78rem/1 system-ui, sans-serif; display: inline-block; padding:
 .kits img { width: 100%; display: block; }
 
 /* Regions and tracks */
-.region { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 1rem; margin-bottom: 1rem; }
-.region h2 { margin: 0; font-size: 1.1rem; color: var(--gold-bright); }
-.region .sub { margin: 0.1rem 0 0.7rem; color: var(--muted); font-size: 0.9rem; }
-.tracks { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.5rem; }
-.tr { min-height: 74px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line-strong); display: grid; place-items: center; line-height: 1.15; padding: 0.35rem 0.2rem; }
-.tr:not(:disabled):hover { border-color: var(--gold); }
-.tr:disabled { opacity: 0.4; cursor: not-allowed; }
-.tr b { font-size: 1.05rem; }
-.tr .st { color: var(--gold-bright); font-size: 0.8rem; letter-spacing: 0.05em; min-height: 1em; }
-.tr .bt { color: var(--muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; min-height: 1em; }
+/* Flat, bright region cards: one solid colour each, chunky track buttons with the stars up front */
+.region { border-radius: 18px; padding: 1rem; margin-bottom: 1rem; color: #2a160a; }
+.region:nth-child(1) { background: #f6c86a; }
+.region:nth-child(2) { background: #f19a6a; }
+.region:nth-child(3) { background: #4b62a8; color: #fff; }
+.region h2 { margin: 0; font-size: 1.2rem; font-weight: 900; }
+.region .sub { margin: 0.1rem 0 0.7rem; font-size: 0.9rem; opacity: 0.85; }
+.tracks { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.55rem; }
+.tr { min-height: 84px; border-radius: 14px; background: #fff7e6; color: #2a160a; border: 3px solid #2a160a; box-shadow: 0 4px 0 #2a160a; display: grid; place-items: center; line-height: 1.1; padding: 0.3rem 0.15rem; transition: transform 0.1s; }
+.tr:not(:disabled):hover { background: #fffdf6; }
+.tr:not(:disabled):active { transform: translateY(3px); box-shadow: 0 1px 0 #2a160a; }
+.tr:disabled { opacity: 0.45; cursor: not-allowed; }
+.tr b { font-size: 1.25rem; font-weight: 900; }
+.tr .st { color: #e8a800; font-size: 1.05rem; letter-spacing: 0.02em; -webkit-text-stroke: 1px #2a160a; }
+.tr .st i { font-style: normal; color: rgba(42, 22, 10, 0.15); -webkit-text-stroke: 0; }
+.tr .bt { font-size: 0.72rem; font-weight: 700; font-variant-numeric: tabular-nums; min-height: 1em; white-space: nowrap; }
 
 /* Race: fills the window; the track takes the space that is left */
 #race { height: 100%; display: flex; flex-direction: column; gap: 0.4rem; }
 .race-bar { display: flex; align-items: center; gap: 0.5rem; flex: none; }
 #where { flex: 1; margin: 0; color: var(--muted); font-size: 0.95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.stage { flex: 1 1 auto; min-height: 0; position: relative; border-radius: 14px; overflow: hidden; border: 1px solid var(--line-strong); background: #f3dcae; }
+.stage { flex: 1 1 auto; min-height: 0; position: relative; border-radius: 16px; overflow: hidden; border: 3px solid #2a160a; background: #bfe8fb; }
 #cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 .hud { position: absolute; left: 0; right: 0; top: 0; display: flex; justify-content: space-between; align-items: flex-start; padding: 0.4rem 0.6rem; pointer-events: none; }
 .hud p { margin: 0; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55); }
-.time { font-size: 1.6rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; color: #fff; }
+.time { font-size: 2.5rem; font-weight: 900; -webkit-text-stroke: 1.5px #2a160a; paint-order: stroke fill; font-variant-numeric: tabular-nums; line-height: 1.1; color: #fff; }
 .targets { font-size: 0.8rem; color: #fff; }
 .pos { font-size: 1.15rem; font-weight: 800; color: #fff; background: rgba(6, 23, 15, 0.55); border-radius: 10px; padding: 0.1rem 0.55rem; }
-.say { position: absolute; left: 0; right: 0; top: 34%; margin: 0; text-align: center; font-weight: 800; font-size: 1.3rem; color: #fff; text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7); pointer-events: none; transition: opacity 0.25s; }
+.say { position: absolute; left: 0.5rem; right: 0.5rem; top: 30%; margin: 0; text-align: center; font-weight: 900; font-size: 1.35rem; color: #fff; -webkit-text-stroke: 1px #2a160a; text-shadow: 0 3px 0 rgba(42, 22, 10, 0.6); pointer-events: none; transition: opacity 0.25s; }
 .say.big { font-size: 3.4rem; top: 22%; color: var(--gold-bright); }
 .say:empty { opacity: 0; }
 
@@ -82,8 +88,9 @@ kbd { font: 700 0.78rem/1 system-ui, sans-serif; display: inline-block; padding:
 .card .stars { font-size: 2rem; letter-spacing: 0.15em; margin: 0; line-height: 1.1; color: var(--gold-bright); }
 .card .stars .off { color: var(--line-strong); }
 .btns { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; }
-.btn { min-height: 44px; padding: 0.4rem 1rem; border-radius: 12px; background: var(--surface); border: 1px solid var(--line-strong); font-weight: 600; }
-.btn.primary { background: var(--gold); color: #1a1405; border-color: var(--gold); }
+.btn { min-height: 46px; padding: 0.4rem 1.1rem; border-radius: 14px; background: #fff7e6; color: #2a160a; border: 3px solid #2a160a; box-shadow: 0 4px 0 #2a160a; font-weight: 800; }
+.btn:active { transform: translateY(3px); box-shadow: 0 1px 0 #2a160a; }
+.btn.primary { background: var(--gold-bright); }
 .btn:hover { border-color: var(--gold-bright); }
 
 /* The keyboard legend: a slim bar under the track */
@@ -91,14 +98,15 @@ kbd { font: 700 0.78rem/1 system-ui, sans-serif; display: inline-block; padding:
 .legend span { white-space: nowrap; }
 @media (hover: none) and (pointer: coarse) { .legend { display: none; } } /* touch-only devices: the buttons say it all */
 
-/* The riding buttons: Brake and the lean buttons on the left thumb, Turbo and Go on the right, the heat between */
+/* The riding buttons: Brake and the lean buttons on the left thumb, Turbo and Go on the right,
+   with a slim heat bar running along above them */
 .pad {
   flex: none; display: grid; gap: 0.4rem;
-  grid-template-columns: 1fr 1fr 1fr 1.4fr 1.1fr 1.4fr; grid-template-rows: 64px;
-  grid-template-areas: "brake back fwd heat turbo go";
+  grid-template-columns: 1fr 1fr 1fr 1.05fr 1.5fr; grid-template-rows: auto 64px;
+  grid-template-areas: "heat heat heat heat heat" "brake back fwd turbo go";
   user-select: none; -webkit-user-select: none; touch-action: none;
 }
-.pad button { border-radius: 14px; background: var(--surface); border: 1px solid var(--line-strong); font-size: 1.35rem; font-weight: 800; line-height: 1; display: grid; place-items: center; align-content: center; touch-action: none; -webkit-touch-callout: none; padding: 0 0.15rem; }
+.pad button { border-radius: 16px; background: #1d4433; border: 3px solid #0b1f16; box-shadow: 0 4px 0 #0b1f16; font-size: 1.35rem; font-weight: 800; line-height: 1; display: grid; place-items: center; align-content: center; touch-action: none; -webkit-touch-callout: none; padding: 0 0.15rem; }
 .pad button small { font-size: 0.74rem; font-weight: 700; color: var(--text); margin-top: 0.2rem; text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap; }
 .pad .brake { grid-area: brake; border-color: #a04a40; color: #ff8a7a; }
 .pad [data-k="back"] { grid-area: back; }
@@ -106,17 +114,11 @@ kbd { font: 700 0.78rem/1 system-ui, sans-serif; display: inline-block; padding:
 .pad .turbo { grid-area: turbo; border-color: #b8682a; color: #ffb36a; }
 .pad .go { grid-area: go; background: var(--gold); color: #1a1405; border-color: var(--gold); }
 .pad .go small { color: #1a1405; }
-.heat { flex-direction: column; justify-content: center; align-items: stretch; }
-@media (max-width: 620px) {
-  /* narrow phones: the heat bar sits as a thin row above the buttons */
-  .pad { grid-template-columns: 1fr 1fr 1fr 1.05fr 1.3fr; grid-template-rows: auto 64px; grid-template-areas: "heat heat heat heat heat" "brake back fwd turbo go"; }
-  .heat { flex-direction: row; align-items: center; }
-  .pad button small { font-size: 0.66rem; letter-spacing: 0; }
-}
-.pad button.on { filter: brightness(1.35); transform: scale(0.97); }
+@media (max-width: 620px) { .pad button small { font-size: 0.66rem; letter-spacing: 0; } }
+.pad button.on { filter: brightness(1.35); transform: translateY(3px); box-shadow: 0 1px 0 #0b1f16; }
 .pad .go.on { filter: brightness(1.15); }
-.heat { grid-area: heat; display: flex; gap: 0.3rem 0.5rem; font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
-.heat-bar { flex: 1; min-height: 10px; max-height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }
+.heat { grid-area: heat; display: flex; align-items: center; gap: 0.3rem 0.5rem; font-size: 0.72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.heat-bar { flex: 1; min-height: 7px; max-height: 7px; border-radius: 5px; background: var(--line); overflow: hidden; }
 .heat-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #6fbf73, #e8c84a 60%, #e07a6a); }
 .heat.hot { color: var(--hot); font-weight: 700; }
 .heat.hot .heat-bar { outline: 2px solid var(--hot); }
@@ -138,6 +140,7 @@ dialog h3 { margin: 0.6rem 0 0; font-size: 1rem; color: var(--gold-bright); }
 .mini.go { background: var(--gold); color: #1a1405; border-color: var(--gold); }
 .mini.brake { color: #ff8a7a; border-color: #a04a40; }
 .mini.turbo { color: #ffb36a; border-color: #b8682a; }
+.intro-targets { color: var(--gold-bright) !important; font-weight: 700; margin: 0 0 0.3rem !important; }
 .intro-go { color: var(--gold-bright) !important; font-weight: 800; margin: 0 !important; animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.45; } }
 .res-flips { color: var(--gold-bright) !important; font-weight: 700; }
@@ -150,7 +153,7 @@ dialog h3 { margin: 0.6rem 0 0; font-size: 1rem; color: var(--gold-bright); }
 }
 @media (max-height: 560px) {
   .top { padding: 0.3rem 0.6rem; }
-  .pad { grid-template-rows: 52px; gap: 0.3rem; }
+  .pad { grid-template-rows: auto 52px; gap: 0.3rem; }
   .intro-card .intro-big { font-size: 0.95rem; margin: 0.1rem 0 0.3rem; }
   .intro-pics { gap: 0.25rem 0.5rem; margin-bottom: 0.3rem; }
   .time { font-size: 1.3rem; }

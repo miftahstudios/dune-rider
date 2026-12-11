@@ -45,14 +45,12 @@
     <section id="race" hidden>
       <div class="race-bar">
         <p id="where"></p>
-        <button class="icon-btn small" id="pause-btn" aria-label="Pause">❚❚</button>
+        <button class="icon-btn small" id="restart-btn" aria-label="Restart (R)" title="Restart (R)">↻</button>
+        <button class="icon-btn small" id="pause-btn" aria-label="Pause (Esc)" title="Pause (Esc)">❚❚</button>
       </div>
       <div class="stage" id="stage">
         <canvas id="cv" aria-label="The race track" role="img"></canvas>
-        <div class="hud">
-          <div><p class="time" id="time">0.0</p><p class="targets" id="targets"></p></div>
-          <p class="pos" id="pos"></p>
-        </div>
+        <div class="hud"><p class="time" id="time" aria-label="Race time">0.0</p></div>
         <p class="say" id="say" aria-live="polite"></p>
         <div class="card intro-card" id="intro" hidden>
           <h2>Ready to ride?</h2>
@@ -64,6 +62,7 @@
             <span class="pic"><i class="mini brake">■ Brake</i><kbd>←</kbd></span>
             <span class="pic"><i class="mini turbo">Turbo</i><kbd>Shift</kbd></span>
           </div>
+          <p class="intro-targets" id="intro-targets"></p>
           <p class="intro-go">Press <b>Go</b> to start</p>
         </div>
         <div class="card" id="paused" hidden>
